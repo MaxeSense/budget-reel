@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Budget réel – Tableau de bord</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://odzwnldtslwvgdyexrtc.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#ffffff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Budget réel">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="locked">
+<header>
+  <h1>Budget réel <a id="ctlPill" class="pill st-mut" onclick="setTab('ctl')" title="Clôture mensuelle des relevés"></a></h1>
+  <button id="guideBtn" onclick="startTour(0)">? Guide</button>
+  <button id="acctBtn" onclick="openAuth()">Mon compte</button><span id="syncSt" role="status"></span>
+  <button id="menuBtn" onclick="toggleMenu()" aria-label="Menu">☰ Menu</button>
+  <select id="fAcct" title="Compte"><option value="all">Tous les comptes</option><option value="qonto">Qonto (pro)</option><option value="ca">Crédit Agricole (perso)</option></select>
+  <select id="fPeriod" title="Période"></select>
+  <div id="actions">
+    <button class="primary folder" onclick="importFolder()">Importer un dossier</button>
+    <button onclick="document.getElementById('file').click()">Importer des CSV</button>
+    <button onclick="exportCSV()">Exporter classé (CSV)</button>
+    <button onclick="exportRules()">Sauver mes règles</button>
+    <button onclick="document.getElementById('rulesFile').click()">Charger règles</button>
+    <button class="only-m" onclick="openAuth()">Mon compte</button>
+    <button class="only-m" onclick="startTour(0)">? Guide</button>
+    <button onclick="resetAll()">Effacer</button>
+  </div>
+  <input type="file" id="file" accept=".csv,.txt,text/csv,text/plain" multiple hidden>
+  <input type="file" id="rulesFile" accept=".json,application/json" hidden>
+</header>
+<nav id="nav"></nav>
+<main id="app"></main>
+<script src="vendor/supabase-2.121.0.js"></script>
+<script src="config.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+<script src="store.js"></script>
+</body>
+</html>

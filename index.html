@@ -26,7 +26,7 @@
   <select id="fPeriod" title="Période"></select>
   <div id="actions">
     <button class="primary folder" onclick="importFolder()">Importer un dossier</button>
-    <button onclick="document.getElementById('file').click()">Importer des CSV</button>
+    <button onclick="document.getElementById('file').click()">Importer des fichiers</button>
     <button onclick="exportCSV()">Exporter classé (CSV)</button>
     <button onclick="exportRules()">Sauver mes règles</button>
     <button onclick="document.getElementById('rulesFile').click()">Charger règles</button>
@@ -34,7 +34,7 @@
     <button class="only-m" onclick="startTour(0)">? Guide</button>
     <button onclick="resetAll()">Effacer</button>
   </div>
-  <input type="file" id="file" accept=".csv,.txt,text/csv,text/plain" multiple hidden>
+  <input type="file" id="file" accept=".pdf,.csv,.txt,application/pdf,text/csv,text/plain" multiple hidden>
   <input type="file" id="rulesFile" accept=".json,application/json" hidden>
 </header>
 <nav id="nav"></nav>
@@ -42,6 +42,7 @@
 <script src="vendor/supabase-2.121.0.js"></script>
 <script src="config.js"></script>
 <script src="engine.js"></script>
+<script src="releve.js"></script>
 <script src="app.js"></script>
 <script src="store.js"></script>
 </body>

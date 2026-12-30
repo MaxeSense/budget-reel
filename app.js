@@ -473,8 +473,8 @@ function tabCtl(){
 
 // ---------- Guide et visite guidée ----------
 const TOUR=[
- {tab:'syn',t:'Bienvenue dans Budget réel',h:'Cette page réunit ton compte pro <b>Qonto</b> et ton compte perso <b>Crédit Agricole</b> à partir de tes exports CSV. Tes données sont enregistrées dans ta base privée, les mêmes sur ton Mac et ton téléphone. Cette visite dure 2 minutes : tu peux la rouvrir avec « ? Guide » en haut.'},
- {tab:'syn',t:'1. Importer tes données',h:'Chaque mois, exporte tes opérations depuis Qonto et Crédit Agricole, puis clique sur <b>Importer un dossier</b> (ou « Importer des CSV »). Les opérations déjà connues sont ignorées : tu peux réimporter sans risque.'},
+ {tab:'syn',t:'Bienvenue dans Budget réel',h:'Cette page réunit ton compte pro <b>Qonto</b> et ton compte perso <b>Crédit Agricole</b> à partir de tes relevés PDF et de tes exports CSV. Tes données sont enregistrées dans ta base privée, les mêmes sur ton Mac et ton téléphone. Cette visite dure 2 minutes : tu peux la rouvrir avec « ? Guide » en haut.'},
+ {tab:'syn',t:'1. Importer tes données',h:'Chaque mois, importe ton relevé <b>PDF du Crédit Agricole</b> et l\'export CSV de Qonto avec <b>Importer un dossier</b> (ou « Importer des fichiers »). Les opérations déjà connues sont ignorées : tu peux réimporter sans risque.'},
  {tab:'rap',t:'Rappels',h:'L\'onglet <b>Rappels</b> signale un mois sans facture, une déclaration URSSAF à faire et les frais pro à envoyer à JUMP. Tu peux aussi ajouter ces échéances à ton agenda.'},
  {tab:'ctl',t:'2. Clôturer chaque mois',h:'L\'onglet <b>Contrôles</b> repère les mois <b>sans relevé</b> (rouge), les mois <b>présents à valider</b> (bleu), les mois <b>à vérifier</b> (orange : trou de plusieurs jours, opérations « en cours »). Clique sur <b>Valider</b> quand tu as vérifié : le mois passe au <b>vert</b>. Le voyant en haut de page devient vert quand tout est bouclé.'},
  {tab:'ctl',t:'3. Déclarations : HT ou TTC ?',h:'Ton chiffre d\'affaires doit être déclaré en <b>HT</b>. Le 2e bloc compare ce que tu as payé à l\'URSSAF avec le CA HT et TTC encaissé. Un paiement proche du taux × TTC signale une <b>erreur probable</b> et le trop-payé estimé. Tu peux saisir le montant déclaré pour une vérification exacte.'},
@@ -499,7 +499,7 @@ function showTour(){
 }
 function tabGuide(){
   return `<div class="card"><h2>Ta routine mensuelle (5 minutes)</h2><ol style="margin:0;padding-left:20px;line-height:1.9">
-   <li>Exporte les CSV Qonto et Crédit Agricole du mois écoulé, puis <b>importe-les</b>.</li>
+   <li>Récupère le relevé PDF du Crédit Agricole et l'export CSV de Qonto du mois écoulé, puis <b>importe-les</b>.</li>
    <li>Onglet <b>Contrôles</b> : aucun relevé manquant ? Clique sur <b>Valider</b> pour chaque mois : le voyant passe au vert.</li>
    <li>Dans le même onglet : paiement URSSAF cohérent avec le CA <b>HT</b> ? Aucune facture signalée ?</li>
    <li>Onglet <b>À valider</b> : classe les nouvelles opérations ambiguës.</li>
@@ -613,7 +613,7 @@ function render(keepFocus){
   const nTodo=CL.filter(t=>t.review).length;updatePill();
   document.getElementById('nav').innerHTML=TABS.map(([k,n])=>`<button class="${view.tab===k?'on':''}" onclick="setTab('${k}')">${n}${bd(k,nTodo)}</button>`).join('');
   const app=document.getElementById('app');
-  if(!DB.tx.length){app.innerHTML=`<div class="drop" id="drop"><h2 style="color:var(--ink)">Glisse ici tes exports CSV</h2><p>L'export <b>Qonto</b> (Transactions → Exporter → CSV) et l'export <b>Crédit Agricole</b> (Télécharger les opérations). Les opérations sont enregistrées dans ta base privée.</p><p class="folder">Le plus simple : clique sur « Importer un dossier » et choisis le dossier de tes relevés. Les CSV sont lus automatiquement.</p><p>Tu viens de l'ancienne page ? <a href="#" onclick="document.getElementById('rulesFile').click();return false">Importe ton fichier JSON</a>.</p><button class="primary folder" onclick="importFolder()">Importer un dossier</button> <button onclick="document.getElementById('file').click()">Choisir des fichiers</button></div>`;return;}
+  if(!DB.tx.length){app.innerHTML=`<div class="drop" id="drop"><h2 style="color:var(--ink)">Glisse ici tes relevés</h2><p>Tes relevés <b>PDF du Crédit Agricole</b> (ou l'export CSV) et l'export CSV de <b>Qonto</b> (Transactions → Exporter → CSV). Les opérations sont enregistrées dans ta base privée.</p><p class="folder">Le plus simple : clique sur « Importer un dossier » et choisis le dossier de tes relevés. Les PDF et les CSV sont lus automatiquement.</p><p>Tu viens de l'ancienne page ? <a href="#" onclick="document.getElementById('rulesFile').click();return false">Importe ton fichier JSON</a>.</p><button class="primary folder" onclick="importFolder()">Importer un dossier</button> <button onclick="document.getElementById('file').click()">Choisir des fichiers</button></div>`;return;}
   const f={syn:tabSyn,rap:tabRap,ctl:tabCtl,pro:tabPro,prev:tabPrev,perso:tabPerso,inv:tabInv,todo:tabTodo,tx:tabTx,guide:tabGuide}[view.tab];
   const st=keepFocus&&document.activeElement&&document.activeElement.type==='search'?document.activeElement.selectionStart:null;
   app.innerHTML=f(L);
@@ -625,24 +625,58 @@ function setOv(key,cat){DB.ov[key]=cat;save();render();}
 function setOvTx(id,cat){DB.ov[id]=cat;save();render();}
 
 // ---------- Import / export ----------
+const setBal=(k,b)=>{if(b&&(!DB.meta[k]||b.date>=DB.meta[k].date))DB.meta[k]={date:b.date,bal:b.bal};};
 async function importFiles(files){
   if(!sync.ready){toast('Connecte-toi avant d\'importer.');return;}
-  let a={qonto:0,ca:0,dup:0,maj:0},bad=[],seen=0;const known=new Map(DB.tx.map(t=>[t.id,t]));
-  for(const f of files){
-    if(f.name.startsWith('._'))continue;
-    if(/\.json$/i.test(f.name)){importBackup(await f.text());return;}
-    const text=decodeBuffer(await f.arrayBuffer());const src=detectSource(text);
-    if(!src){bad.push(f.name);continue;}seen++;
-    const tx=src==='qonto'?parseQonto(text):parseCA(text);
-    if(tx.lastBal){const k=src==='qonto'?'qBal':'caBal';DB.meta=DB.meta||{};if(!DB.meta[k]||tx.lastBal.date>=DB.meta[k].date)DB.meta[k]=tx.lastBal;}
+  files=files.filter(f=>!f.name.startsWith('._'));if(!files.length)return;
+  const js=files.find(f=>/\.json$/i.test(f.name));if(js){importBackup(await js.text());return;}
+  let a={qonto:0,ca:0,dup:0,maj:0},bad=[],seen=0;const rel=[],csv=[];
+  // 1. lecture de tous les fichiers, sans rien modifier
+  for(const [i,f] of files.entries()){
+    let buf;try{buf=await f.arrayBuffer();}catch(e){bad.push(f.name+' : fichier illisible');continue;}
+    if(isPdf(f.name,buf)){
+      if(files.length>1)setStatus('Lecture des fichiers… '+(i+1)+'/'+files.length);
+      try{const r=await readPdf(buf);if(r.err)bad.push(f.name+' : '+r.err);else for(const s of r.releves)rel.push(Object.assign(s,{file:f.name}));}
+      catch(e){bad.push(f.name+' : '+(/password/i.test(e.name+e.message)?'PDF protégé par un mot de passe':/import|fetch|module/i.test(e.message)?'lecteur PDF non chargé, vérifie ta connexion':'PDF illisible'));}
+      continue;}
+    const text=decodeBuffer(buf),src=detectSource(text);if(!src){bad.push(f.name+' : fichier non reconnu');continue;}
+    csv.push([src,src==='qonto'?parseQonto(text):parseCA(text)]);
+  }
+  if(!sync.ready)return;
+  // 2. CSV
+  const known=new Map(DB.tx.map(t=>[t.id,t]));
+  for(const [src,tx] of csv){seen++;
+    setBal(src==='qonto'?'qBal':'caBal',tx.lastBal);
+    const fromPdf=src==='ca'?tally(DB.tx.filter(t=>t.id.startsWith('p|'))):null;
     for(const t of tx){const o=known.get(t.id);
       if(o){a.dup++;let m=false;if(t.just&&!o.just){o.just=true;m=true;}if(o.pending&&!t.pending){o.pending=false;m=true;}if(m)a.maj++;continue;}// justificatif ajouté ou opération passée depuis le dernier import
+      if(fromPdf&&take(fromPdf,t)){a.dup++;continue;}// déjà lue dans un relevé PDF
       known.set(t.id,t);DB.tx.push(t);a[src]++;}
   }
-  if(bad.length)toast('Fichier non reconnu : '+bad.join(', '));
-  if(!seen)return;
-  save();render();
-  if(await push())toast(`Importé et enregistré : ${a.qonto} opérations Qonto, ${a.ca} Crédit Agricole (${a.dup} déjà présentes${a.maj?', dont '+a.maj+' mises à jour':''})`);
+  // 3. relevés PDF, du plus ancien au plus récent
+  const done=new Set(),fromCsv=tally(DB.tx.filter(t=>t.src==='ca'&&!t.id.startsWith('p|')));
+  rel.sort((x,y)=>x.ancien.date<y.ancien.date?-1:1);
+  for(const s of rel){
+    if(!s.cheque){s.res='Ignoré (épargne)';continue;}
+    if(s.ecart){s.res='NON importé : '+s.ecart;s.ko=true;continue;}
+    const k=s.num+s.nouveau.date;if(done.has(k)){s.res='Ignoré (doublon)';continue;}done.add(k);seen++;
+    s.neuf=0;for(const t of releveTx(s)){if(known.has(t.id)||take(fromCsv,t)){a.dup++;continue;}known.set(t.id,t);DB.tx.push(t);a.ca++;s.neuf++;}
+    s.res='✅ Vérifié';setBal('caBal',s.nouveau);
+  }
+  const ok=seen?(save(),render(),await push()):true;if(!seen)setStatus('');
+  const sum1=`${a.qonto} opérations Qonto, ${a.ca} Crédit Agricole (${a.dup} déjà présentes${a.maj?', dont '+a.maj+' mises à jour':''})`;
+  if(rel.length||bad.length)openBox(importReport(rel,bad,ok&&seen?'Importé et enregistré : '+sum1:seen?'':'Aucune opération importée.'));
+  else if(ok)toast('Importé et enregistré : '+sum1);
+}
+const frDate=d=>d?d.split('-').reverse().join('/'):'?';
+function importReport(rel,bad,msg){
+  const rang=s=>s.ko?0:s.neuf==null?2:1;// en tête ce qui pose problème, à la fin ce qui est ignoré
+  const chq=[...new Map(rel.filter(s=>s.cheque&&s.nouveau).map(s=>[s.nouveau.date,s])).values()],gaps=[];
+  for(let i=1;i<chq.length;i++)if(chq[i].ancien.date>chq[i-1].nouveau.date)gaps.push(`du ${frDate(chq[i-1].nouveau.date)} au ${frDate(chq[i].ancien.date)}`);
+  return `<h2>Résultat de l'import</h2>${msg?`<p><b>${esc(msg)}</b></p>`:`<p class="neg"><b>L'enregistrement a échoué : utilise « Réessayer » dans le bandeau rouge.</b></p>`}
+   ${rel.length?`<div class="scroll"><table><tr><th>Relevé</th><th class="n">Opér.</th><th class="n">Nouvelles</th><th>Contrôle</th></tr>${[...rel].sort((x,y)=>rang(x)-rang(y)).map(s=>`<tr><td>${esc(s.compte)}<div class="mut" style="font-size:12px">${frDate(s.ancien.date)} → ${frDate(s.nouveau&&s.nouveau.date)}</div></td><td class="n">${s.ops.length}</td><td class="n">${s.neuf==null?'–':s.neuf}</td><td class="${s.ko?'neg':s.neuf==null?'mut':''}">${esc(s.res)}</td></tr>`).join('')}</table></div><p class="mut" style="font-size:12px">« Vérifié » : ancien solde + opérations lues = nouveau solde du relevé, au centime près. Les comptes d'épargne ne sont pas suivis dans l'app.</p>`:''}
+   ${gaps.length?`<p class="neg">Relevé manquant ${gaps.map(esc).join(', ')}.</p>`:''}
+   ${bad.length?`<p class="neg">Fichiers non importés :<br>${bad.map(esc).join('<br>')}</p>`:''}<button class="primary" onclick="closeBox()">Fermer</button>`;
 }
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const TOUCH=IOS||/Android/.test(navigator.userAgent);
@@ -650,11 +684,11 @@ if(TOUCH)document.body.classList.add('nofolder');
 async function importFolder(){
   if(!window.showDirectoryPicker){// Safari, Firefox
     const i=document.createElement('input');i.type='file';i.webkitdirectory=true;i.multiple=true;
-    i.onchange=()=>{const l=[...i.files].filter(f=>/\.csv$/i.test(f.name)&&!f.name.startsWith('._')&&(f.webkitRelativePath||'').split('/').length<=2);if(l.length)importFiles(l);else toast('Aucun fichier CSV dans ce dossier');};i.click();return;}
+    i.onchange=()=>{const l=[...i.files].filter(f=>/\.(csv|pdf)$/i.test(f.name)&&!f.name.startsWith('._')&&(f.webkitRelativePath||'').split('/').length<=2);if(l.length)importFiles(l);else toast('Aucun relevé PDF ou CSV dans ce dossier');};i.click();return;}
   try{
     const dir=await window.showDirectoryPicker({mode:'read'});const files=[];
-    for await(const [n,h] of dir.entries()){if(h.kind==='file'&&/\.csv$/i.test(n)&&!n.startsWith('._'))files.push(await h.getFile());}
-    if(!files.length){toast('Aucun fichier CSV dans ce dossier');return;}
+    for await(const [n,h] of dir.entries()){if(h.kind==='file'&&/\.(csv|pdf)$/i.test(n)&&!n.startsWith('._'))files.push(await h.getFile());}
+    if(!files.length){toast('Aucun relevé PDF ou CSV dans ce dossier');return;}
     await importFiles(files);
   }catch(e){if(e.name!=='AbortError')toast('Lecture du dossier impossible : '+e.message);}
 }

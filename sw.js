@@ -1,6 +1,6 @@
 // Garde seulement les fichiers de l'app (jamais les données) pour qu'elle s'ouvre même sans réseau.
 const CACHE='budget-reel-app';
-const FILES=['./','index.html','style.css','config.js','engine.js','app.js','store.js','vendor/supabase-2.121.0.js','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png'];
+const FILES=['./','index.html','style.css','config.js','engine.js','releve.js','app.js','store.js','vendor/supabase-2.121.0.js','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{

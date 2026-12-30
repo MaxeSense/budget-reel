@@ -74,6 +74,18 @@ function parseQonto(text){
       qcat:(c[I.cat]||'').trim(),qsub:(c[I.sub]||'').trim(),pending:/en cours/i.test(st),just:I.just>=0&&/\S/.test(c[I.just]||'')});}
   return out;
 }
+function caTx(pre,occ,date,amount,type,detail,extra){// une opération Crédit Agricole, venue du CSV ou d'un PDF
+  let label=detail,match=detail;
+  if(/^(Paiement par carte|Avoir|Retrait)/i.test(type)){
+    let raw=detail.replace(/^(CARTE\s+)?X\d{4}\s+/,'');
+    const parts=raw.split(' - ');const bank=parts.length>1?parts[parts.length-1].trim():'';
+    const clean=parts[0].replace(/\s+\d{2}\/\d{2}(\s+\d{1,2}H\d{2})?\s*$/,'').replace(/\s{2,}/g,' ').trim();
+    label=clean||raw;match=clean+' '+bank;}
+  else if(/^Pr.l.vement/i.test(type)){label=detail.split(' - ')[0].trim();}
+  else if(/^Virement/i.test(type)){label=detail.replace(/^VIR INST( WERO)? de /i,'').replace(/\s{2,}/g,' ').trim().slice(0,70);}
+  const key=date+'|'+amount+'|'+norm(detail).slice(0,40);occ[key]=(occ[key]||0)+1;
+  return {id:pre+key+'|'+occ[key],src:'ca',date,amount,tva:0,ht:amount,label,detail:match+' '+detail+' '+extra,type,cpIban:'',method:type,qcat:'',qsub:'',pending:false};
+}
 function parseCA(text){
   const rows=parseCSV(text);let start=-1;
   for(let i=0;i<rows.length;i++){if(rows[i][0]&&rows[i][0].trim()==='Date'&&/Libell/.test(rows[i][2]||'')){start=i;break;}}
@@ -84,16 +96,7 @@ function parseCA(text){
     const date=isoC(r[0]);const amount=Math.round((parseAmount(r[4])-parseAmount(r[3]))*100)/100;if(!amount)continue;
     const lines=(r[2]||'').split('\n').map(s=>s.trim()).filter(Boolean);
     const type=lines[0]||'';const detail=(lines[1]||'');const extra=lines.slice(2).join(' ');
-    let label=detail,match=detail;
-    if(/^(Paiement par carte|Avoir|Retrait)/i.test(type)){
-      let raw=detail.replace(/^(CARTE\s+)?X\d{4}\s+/,'');
-      const parts=raw.split(' - ');const bank=parts.length>1?parts[parts.length-1].trim():'';
-      const clean=parts[0].replace(/\s+\d{2}\/\d{2}(\s+\d{1,2}H\d{2})?\s*$/,'').replace(/\s{2,}/g,' ').trim();
-      label=clean||raw;match=clean+' '+bank;}
-    else if(/^Pr.l.vement/i.test(type)){label=detail.split(' - ')[0].trim();}
-    else if(/^Virement/i.test(type)){label=detail.replace(/^VIR INST( WERO)? de /i,'').replace(/\s{2,}/g,' ').trim().slice(0,70);}
-    const key=date+'|'+amount+'|'+norm(detail).slice(0,40);occ[key]=(occ[key]||0)+1;
-    out.push({id:'c|'+key+'|'+occ[key],src:'ca',date,amount,tva:0,ht:amount,label,detail:match+' '+detail+' '+extra,type,cpIban:'',method:type,qcat:'',qsub:'',pending:false});}
+    out.push(caTx('c|',occ,date,amount,type,detail,extra));}
   return out;
 }
 

@@ -63,7 +63,7 @@ async function fetchAll(){
 function adopt(r){DB=r.db;setPriv(r.priv);SNAP=flatten(DB,PRIV);sync.version=r.version;sync.ready=true;sync.loadErr='';}
 async function firstLoad(){
   sync.ready=false;sync.loadErr='';render();
-  try{adopt(await fetchAll());sync.lastCheck=Date.now();setStatus('À jour');render();maybeTour();}
+  try{adopt(await fetchAll());sync.lastCheck=Date.now();setStatus('À jour');render();if(!/[?&]state=/.test(location.search))maybeTour();bankInit();}
   catch(e){sync.loadErr=explain(e);render();}
 }
 // Reprend les changements faits sur l'autre appareil. Jamais pendant une saisie ni s'il reste des changements à envoyer.
@@ -80,6 +80,7 @@ async function refresh(force){
       const r=await fetchAll();if(!sync.ready||sync.running||gen!==sync.gen||pendingCount()||(!force&&typing()))return;
       adopt(r);render();
     }
+    if(Date.now()-banksAt>36e5)loadBanks().then(render,()=>{});
     setStatus('À jour · '+hm());
   }catch(e){setStatus('Actualisation impossible : '+explain(e),true);}
 }
@@ -146,7 +147,7 @@ async function doLogin(ev){
   }catch(e){msg='Connexion impossible : '+explain(e);}
   if($('aMsg'))$('aMsg').textContent=msg;b.disabled=false;b.textContent='Se connecter';
 }
-function forget(){DB=emptyDB();setPriv({});SNAP=flatten(DB,PRIV);sync.user=null;sync.owner=null;sync.ready=false;sync.version=null;sync.err='';sync.loadErr='';clearTimeout(sync.timer);showErr();setStatus('');}
+function forget(){BANKS={};bankInfo=null;DB=emptyDB();setPriv({});SNAP=flatten(DB,PRIV);sync.user=null;sync.owner=null;sync.ready=false;sync.version=null;sync.err='';sync.loadErr='';clearTimeout(sync.timer);showErr();setStatus('');}
 async function doLogout(){
   if(pendingCount()&&!(await push())&&!confirm('Des modifications ne sont pas enregistrées et seront perdues. Se déconnecter quand même ?'))return;
   try{await sync.client.auth.signOut({scope:'local'});}catch(e){}

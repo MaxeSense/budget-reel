@@ -228,7 +228,7 @@ function tabPrev(){
   return `<div class="note">Ces prévisions partent de tes 6 derniers mois complets. Tous les champs bleus sont modifiables : ils sont mémorisés. <button onclick="resetParams()">Revenir aux valeurs calculées</button></div>
   <div class="card"><h2>Hypothèses</h2><div class="row" style="gap:16px">
    ${inp('caHT','CA HT mensuel prévu (€)',p.caHT,'moyenne des 6 derniers mois')}${inp('taux','Taux URSSAF effectif (%)',p.taux,'payé ÷ CA HT sur 12 mois')}${inp('tva','Taux de TVA (%)',p.tva)}
-   ${inp('achats','Achats pro / mois (€)',p.achats)}${inp('prelev','Versement perso / mois (€)',p.prelev,'Qonto → CA')}${inp('solde','Solde Qonto actuel (€)',p.solde,DB.meta&&DB.meta.qBal?'lu dans le CSV au '+DB.meta.qBal.date:'à saisir')}${inp('tvaNow','TVA déjà due à ce jour (€)',p.tvaNow,'retenue − versée')}</div>
+   ${inp('achats','Achats pro / mois (€)',p.achats)}${inp('prelev','Versement perso / mois (€)',p.prelev,'Qonto → CA')}${inp('solde','Solde Qonto actuel (€)',p.solde,DB.meta&&DB.meta.qBal?'relevé au '+DB.meta.qBal.date:'à saisir')}${inp('tvaNow','TVA déjà due à ce jour (€)',p.tvaNow,'retenue − versée')}</div>
    <p class="mut" style="font-size:12px;margin:8px 0 0">Barème 2026 indicatif : cotisations micro-BNC ${String(p.cotis).replace('.',',')} % + versement libératoire ${String(p.vl).replace('.',',')} % = ${String((p.cotis+p.vl).toFixed(1)).replace('.',',')} %, hors réduction ACRE. Ton taux effectif observé est ${String(p.taux).replace('.',',')} %.</p></div>
   <div class="grid k4" style="margin-top:14px">
    ${kpi('À mettre de côté chaque mois',eur(urs+tvaM),`URSSAF ${eur(urs)} + TVA ${eur(tvaM)}`,'neg')}
@@ -427,7 +427,7 @@ function capitalCard(){
    <tr class="tot"><td>= Capital net après TVA</td><td class="n">${sgn(net)}</td></tr>
    <tr class="mut"><td>− URSSAF à provisionner (estimation : taux habituel ${pct(D.ref)} × CA HT non encore payé)</td><td class="n">−${eur(urs)}</td></tr>
    <tr class="tot"><td>= Net après TVA et URSSAF</td><td class="n">${sgn(net2)}</td></tr></table>
-  <div class="row" style="margin-top:10px">${inp('solde','Solde Qonto à utiliser (€)',p.solde,hasBal&&DB.meta&&DB.meta.qBal?'lu dans le CSV, modifiable':'à saisir')}</div></div>`;
+  <div class="row" style="margin-top:10px">${inp('solde','Solde Qonto à utiliser (€)',p.solde,hasBal&&DB.meta&&DB.meta.qBal?'lu à la banque, modifiable':'à saisir')}</div></div>`;
 }
 
 // ---------- Onglet Contrôles ----------
@@ -542,7 +542,7 @@ function jumpItems(){
   return CL.filter(t=>t.group==='pro'&&t.amount<0&&t.date>=lim&&!(DB.sent&&DB.sent[t.id]));
 }
 function alerts(){
-  const A=[];if(!CL.length)return A;const p=params(),t=new Date(),cur=todayYM(),prev=ymAdd(cur,-1),day=t.getDate();
+  const A=bankAlerts();if(!CL.length)return A;const p=params(),t=new Date(),cur=todayYM(),prev=ymAdd(cur,-1),day=t.getDate();
   const inv=invoiceRows(),byK=Object.fromEntries(inv.map(r=>[r.k,r]));
   const ok=r=>r&&(r.n>0||r.ticked);
   if(!ok(byK[cur])&&day>=p.invDay)A.push({lvl:'neg',txt:`Aucune facture ni encaissement pour ${ymLabel(cur)} (alerte à partir du ${p.invDay}).`});
@@ -551,7 +551,7 @@ function alerts(){
   if(!(DB.urs&&DB.urs[prev])&&due<=7)A.push({lvl:'neg',txt:`Déclaration URSSAF du CA de ${ymLabel(prev)} à faire avant le dernier jour du mois (${due} jour${due>1?'s':''}).`});
   const nj=jumpItems().filter(x=>x.date.startsWith(prev)).length;
   if(nj&&day>=p.jumpDay)A.push({lvl:'warn',txt:`${nj} frais pro de ${ymLabel(prev)} à envoyer à JUMP.`});
-  const md=maxDate();if(md&&(t-new Date(md))/864e5>10)A.push({lvl:'warn',txt:`Données bancaires arrêtées au ${md} : importe tes derniers CSV pour des alertes fiables.`});
+  const md=maxDate();if(md&&(t-new Date(md))/864e5>10)A.push({lvl:'warn',txt:`Données bancaires arrêtées au ${md} : récupère tes dernières opérations (« Banques » ou import de fichiers) pour des alertes fiables.`});
   return A;
 }
 function alertsHtml(){const A=alerts();if(!A.length)return '';
@@ -625,6 +625,7 @@ function setOv(key,cat){DB.ov[key]=cat;save();render();}
 function setOvTx(id,cat){DB.ov[id]=cat;save();render();}
 
 // ---------- Import / export ----------
+// solde le plus récent, quelle que soit sa source
 const setBal=(k,b)=>{if(b&&(!DB.meta[k]||b.date>=DB.meta[k].date))DB.meta[k]={date:b.date,bal:b.bal};};
 async function importFiles(files){
   if(!sync.ready){toast('Connecte-toi avant d\'importer.');return;}
@@ -647,10 +648,10 @@ async function importFiles(files){
   const known=new Map(DB.tx.map(t=>[t.id,t]));
   for(const [src,tx] of csv){seen++;
     setBal(src==='qonto'?'qBal':'caBal',tx.lastBal);
-    const fromPdf=src==='ca'?tally(DB.tx.filter(t=>t.id.startsWith('p|'))):null;
+    const fromPdf=src==='ca'?tally(DB.tx.filter(t=>t.src==='ca'&&!t.id.startsWith('c|'))):null;
     for(const t of tx){const o=known.get(t.id);
       if(o){a.dup++;let m=false;if(t.just&&!o.just){o.just=true;m=true;}if(o.pending&&!t.pending){o.pending=false;m=true;}if(m)a.maj++;continue;}// justificatif ajouté ou opération passée depuis le dernier import
-      if(fromPdf&&take(fromPdf,t)){a.dup++;continue;}// déjà lue dans un relevé PDF
+      if(fromPdf&&take(fromPdf,t)){a.dup++;continue;}// déjà lue dans un relevé PDF ou récupérée à la banque
       known.set(t.id,t);DB.tx.push(t);a[src]++;}
   }
   // 3. relevés PDF, du plus ancien au plus récent

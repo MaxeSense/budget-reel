@@ -22,7 +22,7 @@ function privRe(list,pre){
 function setPriv(p){
   PRIV={};for(const k in PRIV_KEYS)PRIV[k]=Array.isArray(p&&p[k])?p[k].slice():[];
   const by={};for(const l of PRIV.marchands){const i=l.lastIndexOf('=');if(i<1)continue;const c=l.slice(i+1).trim();if(CATS[c])(by[c]=by[c]||[]).push(l.slice(0,i).trim());}
-  PRX={clients:privRe(PRIV.clients),personnes:privRe(PRIV.personnes),moi:privRe(PRIV.moi,'^DE (?:M\\.? )?'),moiNom:privRe(PRIV.moiNom),marchands:{}};
+  PRX={clients:privRe(PRIV.clients),personnes:privRe(PRIV.personnes),moi:privRe(PRIV.moi,'^DE (?:M\\.? )?'),moiNom:privRe(PRIV.moiNom),moiWeb:privRe(PRIV.moi,'^WEB (?:M\\.? )?'),moiInst:privRe(PRIV.moi,'^VIR INST VERS (?:M\\.? )?'),marchands:{}};
   for(const c in by)PRX.marchands[c]=privRe(by[c]);
 }
 const cleanIban=s=>String(s).replace(/\s/g,'').toUpperCase();
@@ -101,14 +101,16 @@ function parseCA(text){
 }
 
 function merchantKey(t){
-  let n=norm(t.label).replace(/\d+/g,' ').replace(/[^A-Z ]+/g,' ').replace(/\s+/g,' ').trim();
+  let n=norm(t.label).replace(/^(\*\* )?(ANNUL\. )?(VIR INST( WERO)?|WERO) (VERS|DE) /,(m,a,b,c,d,e)=>e+' ').replace(/\d+/g,' ').replace(/[^A-Z ]+/g,' ').replace(/\s+/g,' ').trim();
   n=n.split(' ').slice(0,3).join(' ');return n||'?';
 }
 const QCAT_MAP={'Dépenses liées aux technologies':['Logiciels & abonnements pro',0],'Dépenses opérationnelles':['Autres achats pro',1],'Frais de nourriture et boissons':['Restaurants & sorties',1],
  'Dépenses liées au marketing':['Restaurants & sorties',1],'Travel':['Transport & voyages',1],'Frais bancaires':['Frais bancaires pro',0],'Impôts et taxes':['TVA & impôts pro (SIE/DGFIP)',1],
  'Dépenses administratives':['À classer',1],'Frais de personnel':['À classer',1]};
 const RULES=[ // [regex, catQonto, catCA, review]
- [/LENOVO|FNAC|AMAZON|AMZN|NORD PRODUCTS|PHILIPS|DARTY|BOULANGER|LDLC|CDISCOUNT/,'Matériel & équipement','Shopping',1],
+ [/MEDECINS SANS FRONTIERES|ACTION CONTRE LA FAIM|CROIX.ROUGE|SECOURS (POPULAIRE|CATHOLIQUE)|UNICEF|RESTOS DU COEUR/,'Dons & cagnottes','Dons & cagnottes',0],
+ [/CARBURANT|\bDAC\b|^STATION (TOTAL|INTER|SERVICE)|^TOTAL\b/,'Transport & voyages','Transport & voyages',0],
+ [/LENOVO|FNAC|AMAZON|AMZN|NORD PRODUCTS|PHILIPS|DARTY|BOULANGER(?!IE)|LDLC|CDISCOUNT/,'Matériel & équipement','Shopping',1],
  [/ITUNES|GOOGLE PLAY|APPLE\.COM|GOOGLE \*?TEMPORARY/,'Logiciels & abonnements pro','Télécom & abonnements',1],
  [/ANTHROPIC|CLAUDE|OPENAI|PERPLEXITY|OBSIDIAN|HIGGSFIELD|ARTLIST|TRADINGVIEW|OPUS ?CLIP|MOBBIN|AGILOTEXT|CLEVERBRIDGE|MICROSOFT|GITHUB|RENDER\.COM|NOTION|CANVA|ADOBE|FIGMA|ZAPIER|ELEVENLABS|MIDJOURNEY|CURSOR|OVH|GANDI|BRAIN\.FM|GOOGLE (WORKSPACE|CLOUD|ONE)/,'Logiciels & abonnements pro','Logiciels & abonnements pro',0],
  [/UDEMY|COURSERA|SKILLSHARE|FORMATION/,'Formation','Formation',1],
@@ -119,9 +121,18 @@ const RULES=[ // [regex, catQonto, catCA, review]
  [/LOYER|\bEDF\b|ENGIE|TOTALENERGIES|VEOLIA|SYNDIC|FONCIER|HABITATION|FONCIA|NEXITY|ORPI/,'Logement & énergie','Logement & énergie',0],
  [/GIVESENDGO|LEETCHI|HELLOASSO|LYDIA|CAGNOTTE|UTIP/,'Dons & cagnottes','Dons & cagnottes',0],
  [/ALDI|LIDL|CARREFOUR|INTERMARCHE|AUCHAN|MONOPRIX|PICARD|BIOCOOP|GRAND FRAIS|LECLERC|CASINO|PROXI|SUPER U|NATURALIA|FRANPRIX|CGF\d|MONOP|BOULANGERIE|BOUCHERIE|SHOPI|VIVAL|NETTO/,'Alimentation','Alimentation',0],
- [/SNCF|TRAINLINE|OUIGO|BLABLACAR|FLIXBUS|RATP|NAVIGO|VELIB|LIME|UBER(?! ?EAT)|BOLT|ESSO|SHELL|AVIA|AUTOROUTE|COFIROUTE|SANEF|VINCI|APRR|\bAREA\b|A\.R\.E\.A|RYANAIR|EASYJET|AIR FRANCE|TRANSAVIA|AIRBNB|BOOKING|HOTEL|HOSTEL|AUBERGE|CAMPING|AIRPORT|AEROPORT|\bCFF\b|MERCURE|IBIS|PARKING|TELPARK|INDIGO|TAXI|PEAGE|SELECTA/,'Transport & voyages','Transport & voyages',0],
+ [/SNCF|TRAINLINE|OUIGO|BLABLACAR|FLIXBUS|RATP|NAVIGO|VELIB|LIME|\bUBER(?! ?EAT)|BOLT|ESSO|SHELL|AVIA|AUTOROUTE|COFIROUTE|SANEF|VINCI|APRR|\bAREA\b|A\.R\.E\.A|RYANAIR|EASYJET|AIR FRANCE|TRANSAVIA|AIRBNB|BOOKING|HOTEL|HOSTEL|AUBERGE|CAMPING|AIRPORT|AEROPORT|\bCFF\b|MERCURE|IBIS|PARKING|TELPARK|INDIGO|TAXI|PEAGE|SELECTA/,'Transport & voyages','Transport & voyages',0],
  [/RESTO|RESTAURANT|SUMUP|BISTRO|BRASSERIE|CAFE|PIZZ|KFC|MCDO|BURGER|SUSHI|BOUILLON|TACOS|FOOD|\bPUB\b|\bBAR\b|TOQUE|UBER ?EAT|DELIVEROO|PATHE|CINE|FRANCEBILLET|WEEZEVENT|TICKET|BILLETTERIE|ARKOSE|VERTIGO|BURRITO|KEBAB|DELICES|STARB|PITAYA|TRAITEUR/,'Restaurants & sorties','Restaurants & sorties',0],
- [/DECATHLON|ACTION|ZARA|KIABI|LEROY|IKEA|CASTORAMA|VINTED|BOTANIC|SEPHORA|NOCIBE|LA POSTE/,'Shopping','Shopping',0]
+ [/DECATHLON|\bACTION\b|ZARA|KIABI|LEROY|IKEA|CASTORAMA|VINTED|BOTANIC|SEPHORA|NOCIBE|LA POSTE/,'Shopping','Shopping',0]
+];
+// Mots courants, essayés seulement quand rien de plus précis n'a répondu.
+const EXTRA=[
+ [/^ASF\b|HORODATEUR|\bEFFIA\b|EASYPARK|NORAUTO|FEU VERT|CARTE GRISE|VELOV|\bVELO (TOULOUSE|BORNE)|SMOVENGO|CITYBIKE|COOLTRA|RIDEMOVI|\bTFL\b|\bTBM\b|KEOLIS|^TAM MONTPELLIER|METROPOLE MOBILIT/,'Transport & voyages'],
+ [/PRIXTEL|\bSOSH\b/,'Télécom & abonnements'],
+ [/\bPHARM\b|^DOCTEUR\b|^DR\b|FITNESS|BASIC.FIT/,'Santé & bien-être'],
+ [/FOURNIL|\bBOULAN\b|MARIE BLACHERE|PATAPAIN|\bPAIN\b|PRIMEUR|SUPERETTE|\bATAC\b|FAMILY CASH|\bCONSUM\b|PANADERIA|PATISSERIE|\bTGTG\b|LA VIE CLAIRE|^FERME\b|\bFRUITS\b|JEFF DE BRUGES|CHOCOLAT|BRIOCHE DOREE/,'Alimentation'],
+ [/RISTORANTE|\bTAPAS\b|\bRAMEN\b|POKAWA|BIG FERNAND|\bBUFFET\b|\bCREPE|GELATO|\bGLACES\b|CHIPOTLE|RESTAURATION|\bCANTINE\b|\bCAFFE\b|\bCOFFE\b|\bESCAPE\b|\bASTERIX\b|VULCANIA|PORTAVENTURA|LASERMAXX|THEATRE|\bCINMAS\b/,'Restaurants & sorties'],
+ [/LEBONCOIN|ALIEXPRESS|INTERSPORT|\bGEMO\b|CULTURA\b|GRANDE RECRE|\bADOPT\b|CIMALP|KILO SHOP|\bFAGUO\b|BEXLEY|BERCEAU MAGIQUE|^AUBERT\b/,'Shopping']
 ];
 function autoClassify(t){
   const text=norm([t.label,t.detail].join(' ')).replace(/\s+/g,' ');
@@ -133,6 +144,10 @@ function autoClassify(t){
   if(q&&iban&&(PRIV.ibanCa||[]).some(x=>x&&iban.toUpperCase().includes(cleanIban(x))))return R('Virement Qonto ⇄ CA','Qonto ↔ compte CA');
   if(ca&&/ENVOYE DEPUIS QONTO|VIR INST DE EI/.test(d))return R('Virement Qonto ⇄ CA','Qonto ↔ compte CA');
   if(ca&&inn&&(hit(PRX.moi,d)||/^DE \d{9,}/.test(d)))return R('Virement entre mes comptes','Entre mes comptes');
+  if(ca&&/^(ANNUL\. )?(WEB|VIR INST VERS) COMPTE PRO\b/.test(d))return R('Virement Qonto ⇄ CA','Qonto ↔ compte CA');
+  if(ca&&out&&hit(PRX.moiInst,d))return R('Virement Qonto ⇄ CA','Virement à ton nom vers Qonto');
+  if(ca&&out&&(hit(PRX.moiWeb,d)||/^\d{9,}\b/.test(d)))return R('Virement entre mes comptes','Entre mes comptes');
+  if(ca&&out&&/^(\*\* )?(PRLV )?(FRAIS (CARTE|VIREMENT|MODIFICATION)|(COTISATION|FOURNITURE) CARTE)/.test(d))return R('Frais bancaires perso','Frais de la banque');
   if(/REVOLUT/.test(text))return R('Transfert Revolut','Compte Revolut',1);
   // investissement
   if(/FINARY|SOWEFUND|SOWE FUND|ETORO|TRADE ?REPUBLIC|ANAXAGO|BIENPRETER|LENDOPOLIS|BINANCE|COINBASE|KRAKEN|BITPANDA|DEGIRO|BOURSORAMA|LINXEA/.test(text)||(q&&iban&&(PRIV.ibanInvest||[]).some(x=>cleanIban(x)===iban.toUpperCase())))
@@ -156,10 +171,13 @@ function autoClassify(t){
   if(q&&/^QONTO$/.test(norm(t.label).trim()))return R('Frais bancaires pro','Frais Qonto');
   if(ca&&/^Cotisation/i.test(t.type||''))return R('Frais bancaires perso','Cotisation carte/compte');
   if(ca&&/^Retrait/i.test(t.type||''))return R('Retraits espèces','');
-  const mine=Object.assign({},PRX.marchands);
-  for(const [re,cq,cc,rv] of RULES){const c=q?cq:cc;if(re.test(text)||hit(mine[c],text))return R(c,'',rv);}
-  for(const c in mine)if(hit(mine[c],text))return R(c,'Règle personnelle',0);
-  if(q&&QCAT_MAP[t.qcat]){const m=QCAT_MAP[t.qcat];return R(m[0],'Catégorie Qonto : '+t.qcat,m[1]);}
+  for(const c in PRX.marchands)if(hit(PRX.marchands[c],text))return R(c,'Règle personnelle',c==='Formation');
+  if(ca&&out&&/^Paiement par carte/i.test(t.type||'')&&/TOTALENERGIES/.test(text))return R('Transport & voyages','Station-service');
+  for(const [re,cq,cc,rv] of RULES)if(re.test(text))return R(q?cq:cc,'',rv);
+  const m=q&&QCAT_MAP[t.qcat],mq=m&&R(m[0],'Catégorie Qonto : '+t.qcat,m[1]);
+  if(mq&&mq.cat!=='À classer')return mq;
+  for(const [re,c] of EXTRA)if(re.test(text))return R(c,'',0);
+  if(mq)return mq;
   if(inn)return R('Remboursements & entrées diverses','Remboursement / entrée',0);
   return R('À classer','Aucune règle',1);
 }

@@ -2,12 +2,12 @@
 const GROUPS={rev:'Revenus pro',fisc:'Cotisations & impôts',pro:'Achats pro',perso:'Dépenses perso',inv:'Investissement & épargne',int:'Mouvements internes',in:'Autres entrées',todo:'À classer'};
 const CATS={
  'Encaissements clients':'rev',
- 'URSSAF':'fisc','TVA & impôts pro (SIE/DGFIP)':'fisc','Impôt sur le revenu':'fisc',
+ 'URSSAF':'fisc','TVA & impôts pro (SIE/DGFIP)':'fisc','CFE & autres impôts pro':'fisc','Impôt sur le revenu':'fisc',
  'Logiciels & abonnements pro':'pro','Matériel & équipement':'pro','Formation':'pro','Frais bancaires pro':'pro','Autres achats pro':'pro',
  'Alimentation':'perso','Restaurants & sorties':'perso','Transport & voyages':'perso','Santé & bien-être':'perso','Télécom & abonnements':'perso','Assurances':'perso','Logement & énergie':'perso','Shopping':'perso','Retraits espèces':'perso','Frais bancaires perso':'perso','Dons & cagnottes':'perso','Autres perso':'perso',
  'Investissement':'inv','Épargne (livrets)':'inv',
  'Virement Qonto ⇄ CA':'int','Virement entre mes comptes':'int','Transfert Revolut':'int',
- 'Remboursements & entrées diverses':'in',"Crédit d'impôt & remb. fiscaux":'in',
+ 'Salaires':'in','Dons reçus (famille)':'in','Remboursements & entrées diverses':'in',"Crédit d'impôt & remb. fiscaux":'in',
  'À classer':'todo'
 };
 // Règles personnelles (numéros de compte, noms, clients) : jamais dans le code, chargées depuis la base après connexion.
@@ -19,10 +19,17 @@ function privRe(list,pre){
   const src=(list||[]).map(s=>{s=String(s).trim();const m=/^\/(.+)\/$/.exec(s);return m?m[1]:norm(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).filter(Boolean);
   if(!src.length)return null;try{return new RegExp((pre||'')+'(?:'+src.join('|')+')');}catch(e){return null;}
 }
+// Mon nom dans un libellé, dans les deux ordres, avec un second prénom ou une fin coupée par la banque.
+function nameRe(list){
+  const src=[];for(const l of list||[]){const w=norm(l).split(/\s+/).filter(x=>/^[A-Z-]{2,}$/.test(x));if(w.length!==2)continue;
+    const cut=x=>x.slice(0,2)+[...x.slice(2)].reverse().reduce((a,c)=>'(?:'+c+a+')?','');
+    for(const [a,b] of [w,[w[1],w[0]]])src.push('\\b'+a+'(?: [A-Z]+)? '+cut(b)+'\\b');}
+  return src.length?new RegExp(src.join('|')):null;
+}
 function setPriv(p){
   PRIV={};for(const k in PRIV_KEYS)PRIV[k]=Array.isArray(p&&p[k])?p[k].slice():[];
   const by={};for(const l of PRIV.marchands){const i=l.lastIndexOf('=');if(i<1)continue;const c=l.slice(i+1).trim();if(CATS[c])(by[c]=by[c]||[]).push(l.slice(0,i).trim());}
-  PRX={clients:privRe(PRIV.clients),personnes:privRe(PRIV.personnes),moi:privRe(PRIV.moi,'^DE (?:M\\.? )?'),moiNom:privRe(PRIV.moiNom),moiWeb:privRe(PRIV.moi,'^WEB (?:M\\.? )?'),moiInst:privRe(PRIV.moi,'^VIR INST VERS (?:M\\.? )?'),marchands:{}};
+  PRX={clients:privRe(PRIV.clients),personnes:privRe(PRIV.personnes),moi:privRe(PRIV.moi,'^DE (?:M\\.? )?'),moiNom:privRe(PRIV.moiNom),moiWeb:privRe(PRIV.moi,'^WEB (?:M\\.? )?'),moiInst:privRe(PRIV.moi,'^VIR INST VERS (?:M\\.? )?'),moiTout:nameRe(PRIV.moi),marchands:{}};
   for(const c in by)PRX.marchands[c]=privRe(by[c]);
 }
 const cleanIban=s=>String(s).replace(/\s/g,'').toUpperCase();
@@ -149,6 +156,9 @@ function autoClassify(t){
   if(ca&&out&&(hit(PRX.moiWeb,d)||/^\d{9,}\b/.test(d)))return R('Virement entre mes comptes','Entre mes comptes');
   if(ca&&out&&/^(\*\* )?(PRLV )?(FRAIS (CARTE|VIREMENT|MODIFICATION)|(COTISATION|FOURNITURE) CARTE)/.test(d))return R('Frais bancaires perso','Frais de la banque');
   if(/REVOLUT/.test(text))return R('Transfert Revolut','Compte Revolut',1);
+  if(ca&&inn&&/SALAIRE|\bJUMP GREEN\b/.test(text))return R('Salaires','Salaire reçu');
+  if(ca&&inn&&/\bDON (SARKOZY|FAMILIAL|MANUEL)\b|^MAMAN\b/.test(d))return R('Dons reçus (famille)','Don familial');
+  if(ca&&!Object.values(PRX.marchands).some(re=>hit(re,text))&&hit(PRX.moiTout,norm(t.label).replace(/[.\s]+/g,' ')))return R('Virement entre mes comptes','Virement à ton nom');
   // investissement
   if(/FINARY|SOWEFUND|SOWE FUND|ETORO|TRADE ?REPUBLIC|ANAXAGO|BIENPRETER|LENDOPOLIS|BINANCE|COINBASE|KRAKEN|BITPANDA|DEGIRO|BOURSORAMA|LINXEA/.test(text)||(q&&iban&&(PRIV.ibanInvest||[]).some(x=>cleanIban(x)===iban.toUpperCase())))
     return R('Investissement',inn?'Retour / retrait investissement':'Versement investissement',inn&&q&&t.qcat==="Chiffre d'affaires");
@@ -156,6 +166,7 @@ function autoClassify(t){
   if(ca&&/LIVRET|\bLEP\b|\bLDD\b|\bPEL\b|\bCSL\b/.test(text))return R('Épargne (livrets)','Épargne CA',1);
   // fiscalité
   if(/URSSAF/.test(text))return R('URSSAF',inn?'Remboursement URSSAF':'');
+  if(q&&/IMPOTCFE|\bCFE\b|COTISATION FONCIERE/.test(text))return R('CFE & autres impôts pro','Cotisation foncière des entreprises');
   if(q&&/SERVICE DES IMPOTS|\bSIE\b|DIRECTION GENERALE DES FINANCES|DGFIP|FINANCES PUBLIQUES|TRESOR PUBLIC/.test(text))return R('TVA & impôts pro (SIE/DGFIP)','À confirmer : TVA ou autre impôt pro ?',1);
   if(ca&&/IMPOT|DGFIP|DIRECTION GENERALE DES FINANCES|FINANCES PUBLIQUES/.test(text))return inn?R("Crédit d'impôt & remb. fiscaux",'Remboursement fiscal'):R('Impôt sur le revenu','');
   // personnes

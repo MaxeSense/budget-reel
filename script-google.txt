@@ -1,0 +1,63 @@
+// Budget réel : lit les mails utiles (JUMP, Kenko, URSSAF, impôts, Qonto, factures envoyées) et tient à jour l'agenda « Budget réel ».
+// Lecture seule sur Gmail. Pour tout arrêter : exécute la fonction « desinstaller ».
+const ADRESSE = '__ADRESSE__';
+const CLE = '__CLE__';
+const AGENDA = 'Budget réel';
+const FILTRES = [
+  'from:join-jump.com', 'from:kenko.fr subject:dispense', 'from:declaration.urssaf.fr', 'from:dgfip.finances.gouv.fr (TVA OR CFE)',
+  'from:invoice@qonto.com', 'from:support@qonto.com subject:décliné', 'in:sent has:attachment filename:pdf (facture OR facturation OR prestation)'
+];
+
+function installer() {// à exécuter une seule fois
+  enleverDeclencheurs();
+  synchroniser_(400);
+  ScriptApp.newTrigger('chaqueJour').timeBased().everyHours(6).create();
+}
+function chaqueJour() { synchroniser_(10); }
+function desinstaller() { enleverDeclencheurs(); }
+function enleverDeclencheurs() { ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); }); }
+
+function synchroniser_(jours) {
+  const depuis = new Date(Date.now() - jours * 864e5), vus = {}, mails = [];
+  FILTRES.forEach(function (f) {
+    for (let i = 0; i < 1000; i += 100) {
+      const fils = GmailApp.search(f + ' newer_than:' + jours + 'd', i, 100);
+      fils.forEach(function (fil) {
+        fil.getMessages().forEach(function (m) {
+          if (m.getDate() < depuis || vus[m.getId()] || m.isDraft()) return;
+          const de = m.getFrom().toLowerCase(), envoye = de.indexOf(Session.getEffectiveUser().getEmail().toLowerCase()) >= 0;
+          const pj = envoye ? m.getAttachments({ includeInlineImages: false }).map(function (a) { return a.getName(); }) : [];
+          const facture = pj.some(function (n) { return /jmpg\d{8,}|f-([a-z]+-)?\d{4}-\d{2,3}/i.test(n); });
+          if (!(envoye ? facture : /@([a-z0-9-]+\.)*(join-jump\.com|kenko\.fr|urssaf\.fr|dgfip\.finances\.gouv\.fr|qonto\.com)>?\s*$/.test(de))) return;
+          vus[m.getId()] = true;
+          mails.push({ id: m.getId(), at: m.getDate().toISOString(), from: m.getFrom(), subject: m.getSubject(), body: m.getPlainBody().slice(0, 8000), files: pj, sent: envoye, url: fil.getPermalink() });
+        });
+      });
+      if (fils.length < 100) break;
+    }
+  });
+  let i = 0, r;
+  do { const lot = mails.slice(i, i + 50); i += 50; r = envoyer_({ mails: lot, fin: i >= mails.length, total: mails.length }); } while (i < mails.length);
+  majAgenda_(r.rappels || []);
+}
+function envoyer_(corps) {
+  corps.action = 'google'; corps.cle = CLE;
+  const r = UrlFetchApp.fetch(ADRESSE, { method: 'post', contentType: 'application/json', payload: JSON.stringify(corps), muteHttpExceptions: true });
+  const b = JSON.parse(r.getContentText() || '{}');
+  if (r.getResponseCode() !== 200) throw new Error(b.error || 'Erreur ' + r.getResponseCode());
+  return b;
+}
+function majAgenda_(rappels) {// n'agit que sur l'agenda « Budget réel » et sur les rappels à venir
+  const ag = CalendarApp.getOwnedCalendarsByName(AGENDA)[0] || CalendarApp.createCalendar(AGENDA, { timeZone: 'Europe/Paris' });
+  const debut = new Date(); debut.setHours(0, 0, 0, 0);
+  const deja = {}; ag.getEvents(debut, new Date(debut.getTime() + 500 * 864e5)).forEach(function (e) { const c = e.getTag('cle'); if (c) deja[c] = e; });
+  rappels.forEach(function (x) {
+    const p = x.date.split('-').map(Number), h = new Date(p[0], p[1] - 1, p[2], 9, 0), fin = new Date(p[0], p[1] - 1, p[2], 9, 30), e = deja[x.cle];
+    delete deja[x.cle];
+    if (!e) { const n = ag.createEvent(x.titre, h, fin, { description: x.texte }); n.setTag('cle', x.cle); n.removeAllReminders(); n.addPopupReminder(10); return; }
+    if (e.getTitle() !== x.titre) e.setTitle(x.titre);
+    if (e.getDescription() !== x.texte) e.setDescription(x.texte);
+    if (Utilities.formatDate(e.getStartTime(), 'Europe/Paris', 'yyyy-MM-dd') !== x.date) e.setTime(h, fin);
+  });
+  Object.keys(deja).forEach(function (c) { deja[c].deleteEvent(); });
+}

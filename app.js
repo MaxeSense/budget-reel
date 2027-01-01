@@ -12,9 +12,12 @@ const pct=n=>isFinite(n)?(n*100).toFixed(1).replace('.',',')+' %':'–';
 const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 const sgn=n=>`<span class="${n<0?'neg':n>0?'pos':''}">${eur(n,2)}</span>`;
 let CL=[];// transactions classées (toutes périodes)
-function recompute(){CL=DB.tx.map(t=>Object.assign({},t,classify(t,DB.ov))).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);}
+function recompute(){CL=DB.tx.map(t=>Object.assign({},t,classify(t,DB.ov))).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
+  for(const d of DOCS){// le HT manque dans Qonto mais figure sur la facture
+    const f=d.kind==='facture'&&d.data;if(!f||!f.ht||!f.ttc||alnum(f.num).length<6)continue;
+    const t=CL.find(t=>t.cat==='Encaissements clients'&&Math.abs(t.tva)<.005&&Math.abs(t.amount-f.ttc)<.01&&alnum(t.detail).includes(alnum(f.num)));if(t){t.ht=f.ht;t.htFacture=f;}}}
 function maxDate(){return CL.length?CL[0].date:'';}
-function inPeriod(d){const p=view.period;if(p==='all')return true;if(p==='ttm'){const m=maxDate();if(!m)return true;const x=new Date(m);x.setFullYear(x.getFullYear()-1);return d>x.toISOString().slice(0,10);}return d.startsWith(p);}
+function inPeriod(d){const p=view.period;if(p==='all')return true;if(p==='ttm'){const m=maxDate();if(!m)return true;const x=new Date(m);x.setFullYear(x.getFullYear()-1);return d>x.toISOString().slice(0,10);}if(p.includes('-T'))return perKey(d.slice(0,7),3)===p;if(p.includes('..'))return d.slice(0,7)>=p.slice(0,7)&&d.slice(0,7)<=p.slice(-7);return d.startsWith(p);}
 function sel(){return CL.filter(t=>inPeriod(t.date)&&(view.acct==='all'||t.src===view.acct));}
 function catOptions(cur){return Object.keys(GROUPS).map(g=>`<optgroup label="${esc(GROUPS[g])}">`+Object.keys(CATS).filter(c=>CATS[c]===g).map(c=>`<option ${c===cur?'selected':''}>${esc(c)}</option>`).join('')+'</optgroup>').join('');}
 function tagG(g){return `<span class="tag" style="background:${COL[g]}">${esc(GROUPS[g])}</span>`;}
@@ -38,11 +41,12 @@ function stats(L){
   const o={};
   o.caTTC=sum(rev,t=>t.amount);o.caHT=sum(rev,t=>t.ht);o.tvaColl=sum(rev,t=>t.tva);
   o.urssaf=-sum(urs,t=>t.amount);o.tvaPayee=-sum(tvaP,t=>t.amount);
+  o.cfe=-sum(by('CFE & autres impôts pro'),t=>t.amount);
   o.tvaDed=sum(L.filter(t=>t.src==='qonto'&&t.amount<0&&t.group==='pro'),t=>Math.abs(t.tva));
   o.tvaDedEst=sum(L.filter(t=>tvaCand(t)&&incl(t)),t=>tvaCand(t).est);
   o.tvaDue=o.tvaColl-(view.tvaDed?o.tvaDed+o.tvaDedEst:0)-o.tvaPayee;
   o.achatsPro=-sum(L.filter(t=>t.group==='pro'),t=>t.amount);
-  o.ir=-sum(by('Impôt sur le revenu'),t=>t.amount)+sum(by("Crédit d'impôt & remb. fiscaux"),t=>t.amount);
+  o.ir=-sum(by('Impôt sur le revenu'),t=>t.amount)-sum(by("Crédit d'impôt & remb. fiscaux"),t=>t.amount);
   const trQ=L.filter(t=>t.cat==='Virement Qonto ⇄ CA'&&t.src==='qonto'),trC=L.filter(t=>t.cat==='Virement Qonto ⇄ CA'&&t.src==='ca');
   o.prelev=trQ.length?-sum(trQ,t=>t.amount):sum(trC,t=>t.amount);// net envoyé du pro vers le perso
   o.perso=-sum(L.filter(t=>t.group==='perso'),t=>t.amount);
@@ -59,7 +63,7 @@ function stats(L){
 function monthly(L){
   const m={};for(const t of L){const k=t.date.slice(0,7);(m[k]=m[k]||[]).push(t);}
   return Object.keys(m).sort().map(k=>{const l=m[k];const s=stats(l);return Object.assign({k},s,{
-    fisc:s.urssaf+s.tvaPayee,inv:s.invOut});});
+    fisc:s.urssaf+s.tvaPayee+s.cfe,inv:s.invOut});});
 }
 
 // ---------- Rendu ----------
@@ -78,18 +82,30 @@ function chart(M){
   const y=v=>pt+(H-pt-pb)*(1-v/mx);const x=i=>pl+(i+.5)*(W-pl)/n;
   let s=`<div class="chart"><svg viewBox="0 0 ${W} ${H}" width="${mob?W:'100%'}" role="img">`;
   for(let g=0;g<=4;g++){const v=mx*g/4;s+=`<line x1="${pl}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#e4e7ee"/><text x="${pl-6}" y="${y(v)+4}" font-size="10" fill="#6b7385" text-anchor="end">${Math.round(v/1000)}k</text>`;}
-  M.forEach((m,i)=>{let acc=0;s+=`<g onclick="chartInfo('${[m.k,m.caTTC,...stacks[i]].join('|')}')"><rect x="${pl+i*(W-pl)/n}" y="0" width="${(W-pl)/n}" height="${H}" fill="transparent"/>`;stacks[i].forEach((v,j)=>{v=Math.max(0,v);if(!v)return;const h=(H-pt-pb)*v/mx;s+=`<rect x="${x(i)-bw/2}" y="${y(acc+v)}" width="${bw}" height="${h}" fill="${COL[keys[j]]}"><title>${m.k} · ${['URSSAF+TVA','Achats pro','Perso','Investissement'][j]} : ${eur(v)}</title></rect>`;acc+=v;});
+  M.forEach((m,i)=>{let acc=0;s+=`<g onclick="chartInfo('${[m.k,m.caTTC,...stacks[i]].join('|')}')"><rect x="${pl+i*(W-pl)/n}" y="0" width="${(W-pl)/n}" height="${H}" fill="transparent"/>`;stacks[i].forEach((v,j)=>{v=Math.max(0,v);if(!v)return;const h=(H-pt-pb)*v/mx;s+=`<rect x="${x(i)-bw/2}" y="${y(acc+v)}" width="${bw}" height="${h}" fill="${COL[keys[j]]}"><title>${m.k} · ${['URSSAF, TVA, CFE','Achats pro','Perso','Investissement'][j]} : ${eur(v)}</title></rect>`;acc+=v;});
     if(m.caTTC>0)s+=`<line x1="${x(i)-bw/2-3}" x2="${x(i)+bw/2+3}" y1="${y(m.caTTC)}" y2="${y(m.caTTC)}" stroke="#17803d" stroke-width="3"><title>${m.k} · CA TTC encaissé : ${eur(m.caTTC)}</title></line>`;
     s+='</g>';if(mob?i%2===0:(n<=18||i%Math.ceil(n/18)===0))s+=`<text x="${x(i)}" y="${H-8}" font-size="10" fill="#6b7385" text-anchor="middle">${m.k.slice(2)}</text>`;});
-  return s+'</svg></div><div id="chartInfo" class="mut">Touche ou clique un mois pour voir ses montants.</div><div class="legend"><span><i style="background:var(--g-fisc)"></i>URSSAF + TVA</span><span><i style="background:var(--g-pro)"></i>Achats pro</span><span><i style="background:var(--g-perso)"></i>Perso</span><span><i style="background:var(--g-inv)"></i>Investissement</span><span><i style="background:#17803d"></i>Trait vert = CA TTC encaissé</span></div>';
+  return s+'</svg></div><div id="chartInfo" class="mut">Touche ou clique un mois pour voir ses montants.</div><div class="legend"><span><i style="background:var(--g-fisc)"></i>URSSAF, TVA, CFE</span><span><i style="background:var(--g-pro)"></i>Achats pro</span><span><i style="background:var(--g-perso)"></i>Perso</span><span><i style="background:var(--g-inv)"></i>Investissement</span><span><i style="background:#17803d"></i>Trait vert = CA TTC encaissé</span></div>';
 }
-function chartInfo(x){const [k,ca,f,p,d,v]=x.split('|');const e=document.getElementById('chartInfo');if(e)e.innerHTML=`<b>${ymLabel(k)}</b> · CA TTC ${eur(+ca)} · URSSAF + TVA ${eur(+f)} · Achats pro ${eur(+p)} · Perso ${eur(+d)} · Investissement ${eur(+v)}`;}
+function chartInfo(x){const [k,ca,f,p,d,v]=x.split('|');const e=document.getElementById('chartInfo');if(e)e.innerHTML=`<b>${ymLabel(k)}</b> · CA TTC ${eur(+ca)} · URSSAF, TVA, CFE ${eur(+f)} · Achats pro ${eur(+p)} · Perso ${eur(+d)} · Investissement ${eur(+v)}`;}
+// Synthèse par exercice (année civile) : ce qui est entré, ce qui est sorti
+function exercice(L){
+  const s=stats(L),pro=s.urssaf+s.tvaPayee+s.cfe+s.achatsPro,todo=-sum(L.filter(t=>t.cat==='À classer'&&t.amount<0),t=>t.amount);
+  return {ttc:s.caTTC,ht:s.caHT,urssaf:s.urssaf,tva:s.tvaPayee,cfe:s.cfe,achats:s.achatsPro,ir:s.ir,perso:s.perso,todo,dep:pro+s.ir+s.perso+todo,inv:s.invOut-s.invIn,sal:sum(L.filter(t=>t.cat==='Salaires'),t=>t.amount),n:L.filter(t=>t.cat==='Encaissements clients').length};
+}
+function exercices(){
+  const ys=[...new Set(CL.map(t=>t.date.slice(0,4)))].sort().reverse(),E=ys.map(y=>[y,exercice(CL.filter(t=>t.date.startsWith(y)))]),T=exercice(CL),d0=CL.length?CL[CL.length-1].date:'';
+  const lig=[['CA encaissé TTC','ttc','b'],['CA encaissé HT','ht','b'],['Salaires reçus (JUMP, ancien employeur)','sal'],['Dépenses globales','dep','b neg'],['Cotisations URSSAF','urssaf','s'],['TVA versée','tva','s'],['CFE','cfe','s'],['Achats pro','achats','s'],['Impôt sur le revenu','ir','s'],['Dépenses perso','perso','s'],['Dépenses à classer','todo','s'],['Investi (net des retours)','inv']];
+  return `<div class="grid k3">${[['all','Synthèse générale',T],...E.map(([y,e])=>[y,'Exercice '+y,e])].map(([k,l,e])=>`<button class="card exo ${view.period===k?'on':''}" onclick="view.period='${k}';render()" aria-pressed="${view.period===k}"><h2>${l}</h2><div class="exl"><span>CA encaissé TTC</span><b>${eur(e.ttc)}</b></div><div class="exl"><span>CA encaissé HT</span><b>${eur(e.ht)}</b></div><div class="exl"><span>Dépenses globales</span><b class="neg">${eur(e.dep)}</b></div></button>`).join('')}</div>
+  <details class="card" style="margin-top:14px" ${view.exo?'open':''} ontoggle="view.exo=this.open"><summary><b>Comparer les exercices ligne par ligne</b></summary><div class="scroll" style="margin-top:8px"><table><tr><th></th>${E.map(([y])=>`<th class="n">${y}</th>`).join('')}<th class="n">Total</th></tr>${lig.filter(l=>Math.abs(T[l[1]])>.5).map(([l,k,c])=>`<tr class="${c&&c[0]==='b'?'tot':''}"><td ${c==='s'?'style="padding-left:24px" class="mut"':''}>${l}</td>${[...E.map(e=>e[1]),T].map(e=>`<td class="n ${c&&c.includes('neg')?'neg':''}">${eur(e[k])}</td>`).join('')}</tr>`).join('')}</table></div><p class="mut" style="font-size:12px;margin:8px 0 0">Tes deux comptes réunis, depuis le ${frDate(d0)}. Dépenses globales = cotisations, impôts, achats pro, dépenses perso et dépenses à classer. Les virements entre tes comptes et les investissements n'en font pas partie.</p></details>
+  <h3>Détail : ${esc(perNom(view.period))}</h3>`;
+}
 function tabSyn(L){
   const s=stats(L),M=monthly(L);const leak=s.persoQ,leak2=s.proCA;
   const revPerso=s.prelev+s.autresIn;
-  return `<div class="grid k4">
+  return `${exercices()}<div class="grid k4" style="margin-top:14px">
   ${kpi("CA encaissé (TTC)",eur(s.caTTC),`HT ${eur(s.caHT)} · TVA collectée ${eur(s.tvaColl)}`)}
-  ${kpi('URSSAF (cotis. + versement libératoire)',eur(s.urssaf),`Soit ${pct(s.taux)} du CA HT encaissé`,'neg')}
+  ${kpi('Cotisations URSSAF',eur(s.urssaf),`Soit ${pct(s.taux)} du CA HT encaissé`,'neg')}
   ${kpi('TVA à provisionner',eur(s.tvaDue),`Collectée ${eur(s.tvaColl)} ${view.tvaDed?'− déductible '+eur(s.tvaDed+s.tvaDedEst)+' ':''}− payée ${eur(s.tvaPayee)}`,s.tvaDue>0?'neg':'pos')}
   ${capKpi()}
   ${kpi('Achats pro',eur(s.achatsPro),'Logiciels, matériel, formation, frais Qonto')}
@@ -137,20 +153,21 @@ function tvaSection(L){
 function tabPro(L){
   const s=stats(L),M=monthly(L).slice().reverse();
   const cl={};for(const t of L.filter(t=>t.cat==='Encaissements clients')){const k=t.key.replace(/\|.*/,'');const c=cl[k]=cl[k]||{n:0,ttc:0,ht:0,name:t.label};c.n++;c.ttc+=t.amount;c.ht+=t.ht;}
-  const taxes=L.filter(t=>t.cat==='URSSAF'||t.cat==='TVA & impôts pro (SIE/DGFIP)');
-  return `<div class="grid k4">${kpi('CA HT encaissé',eur(s.caHT),`${eur(s.caHT/s.months)} / mois`)}${kpi('Cotisations URSSAF',eur(s.urssaf),`Taux effectif ${pct(s.taux)} du CA HT`,'neg')}${kpi('TVA payée à l\'État',eur(s.tvaPayee),'Débits SIE / DGFIP sur Qonto (à confirmer)')}${kpi('TVA encore due (estim.)',eur(s.tvaDue),'À garder de côté sur Qonto',s.tvaDue>0?'neg':'pos')}</div>
+  const taxes=L.filter(t=>t.group==='fisc'&&t.cat!=='Impôt sur le revenu');
+  return `${socCarte()}<div class="grid k4">${kpi('CA HT encaissé',eur(s.caHT),`${eur(s.caHT/s.months)} / mois`)}${kpi('Cotisations URSSAF',eur(s.urssaf),`Taux effectif ${pct(s.taux)} du CA HT`,'neg')}${kpi('TVA payée à l\'État',eur(s.tvaPayee),'Débits SIE / DGFIP sur Qonto (à confirmer)')}${kpi('TVA encore due (estim.)',eur(s.tvaDue),'À garder de côté sur Qonto',s.tvaDue>0?'neg':'pos')}</div>
   ${capitalCard()}
+  ${declTableau()}
   ${tvaSection(L)}
   ${proSection()}
-  <div class="note" style="margin-top:14px">Les paiements SIE / DGFIP du compte Qonto sont classés <b>TVA &amp; impôts pro</b> par défaut. Si l'un d'eux est autre chose (CFE, par exemple), corrige-le dans « Transactions ».</div>
+  <div class="note" style="margin-top:14px">Les paiements SIE / DGFIP du compte Qonto sont classés <b>TVA &amp; impôts pro</b> par défaut, sauf la CFE, reconnue à son libellé. En cas d'erreur, corrige dans « Transactions ».</div>
   <div class="grid k2"><div class="card"><h2>Mois par mois</h2><div class="scroll"><table><tr><th>Mois</th><th class="n">CA TTC</th><th class="n">CA HT</th><th class="n">URSSAF</th><th class="n">TVA payée</th><th class="n">Achats pro</th></tr>`+
   M.map(m=>`<tr><td>${m.k}</td><td class="n">${eur(m.caTTC)}</td><td class="n">${eur(m.caHT)}</td><td class="n">${eur(m.urssaf)}</td><td class="n">${eur(m.tvaPayee)}</td><td class="n">${eur(m.achatsPro)}</td></tr>`).join('')+
   `<tr class="tot"><td>Total</td><td class="n">${eur(s.caTTC)}</td><td class="n">${eur(s.caHT)}</td><td class="n">${eur(s.urssaf)}</td><td class="n">${eur(s.tvaPayee)}</td><td class="n">${eur(s.achatsPro)}</td></tr></table></div></div>
   <div class="card"><h2>CA par client</h2><table><tr><th>Client</th><th class="n">TTC</th><th class="n">HT</th><th class="n">Factures</th></tr>`+
   Object.values(cl).sort((a,b)=>b.ttc-a.ttc).map(c=>`<tr><td>${esc(c.name)}</td><td class="n">${eur(c.ttc)}</td><td class="n">${eur(c.ht)}</td><td class="n">${c.n}</td></tr>`).join('')+`</table>
   <h3>Détail des achats pro</h3>${catTable(L,'pro',s.months)}</div></div>
-  <div class="card" style="margin-top:14px"><h2>Paiements URSSAF et TVA / impôts pro</h2><div class="scroll"><table><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th class="n">Montant</th></tr>`+
-  taxes.map(t=>`<tr><td>${t.date}</td><td>${esc(t.label)}</td><td>${esc(t.cat)}</td><td class="n">${sgn(t.amount)}</td></tr>`).join('')+`</table></div></div>`;
+  <div class="card" style="margin-top:14px"><h2>Paiements URSSAF et TVA / impôts pro</h2><div class="scroll"><table><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th class="n">Montant</th><th>Relevé</th></tr>`+
+  taxes.map(t=>`<tr><td>${t.date}</td><td>${esc(t.label)}</td><td>${esc(t.cat)}</td><td class="n">${sgn(t.amount)}</td><td>${relLink(t)}</td></tr>`).join('')+`</table></div></div>`;
 }
 function tabPerso(L){
   const s=stats(L);const P=L.filter(t=>t.group==='perso');const mer={};
@@ -188,12 +205,12 @@ function tabTx(L){
    <select onchange="view.g=this.value;view.cat='';render()"><option value="">Toutes les familles</option>${Object.keys(GROUPS).map(g=>`<option value="${g}" ${view.g===g?'selected':''}>${GROUPS[g]}</option>`).join('')}</select>
    <select onchange="view.cat=this.value;render()"><option value="">Toutes les catégories</option>${Object.keys(CATS).map(c=>`<option ${view.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
    <span class="mut">${l.length} opérations · total ${sgn(sum(l,t=>t.amount))}</span></div>
-   <div class="card"><table class="stack tx"><tr><th>Date</th><th>Cpt</th><th>Libellé</th><th class="n">Montant</th><th class="n">TVA</th><th>Catégorie</th></tr>`+
+   <div class="card"><table class="stack tx"><tr><th>Date</th><th>Cpt</th><th>Libellé</th><th class="n">Montant</th><th class="n">TVA</th><th>Catégorie</th><th>Relevé</th></tr>`+
    l.slice(0,view.limit).map(t=>`<tr><td>${t.date}</td><td>${t.src==='qonto'?'Q':'CA'}</td><td>${esc(t.label)}${t.review?' <span class="neg" title="'+esc(t.why)+'">?</span>':''}</td><td class="n">${sgn(t.amount)}</td><td class="n mut">${t.tva?eur(t.tva,2):''}</td>
-   <td><select data-id="${esc(t.id)}" onchange="setOvTx(this.dataset.id,this.value)">${catOptions(t.cat)}</select></td></tr>`).join('')+`</table>${l.length>view.limit?`<p><button onclick="view.limit+=500;render()">Afficher plus</button></p>`:''}</div>`;
+   <td><select data-id="${esc(t.id)}" onchange="setOvTx(this.dataset.id,this.value)">${catOptions(t.cat)}</select></td><td>${relLink(t)}</td></tr>`).join('')+`</table>${l.length>view.limit?`<p><button onclick="view.limit+=500;render()">Afficher plus</button></p>`:''}</div>`;
 }
 // ---------- Prévisions, provisions, seuils ----------
-const DEF_P={tva:20,plafond:83600,franchise:37500,cotis:25.6,vl:2.2,declFreq:1,refTaux:0,invDay:25,ursDay:25,jumpDay:5,tvaFreq:0,tvaDay:20};
+const DEF_P={tva:20,plafond:83600,franchise:37500,cotis:25.6,vl:2.2,invDay:25,ursDay:25,jumpDay:5,salDay:27,tvaFreq:0,tvaDay:20,acreFin:202506};
 function baseline(){
   const ms=monthly(CL);const md=maxDate();
   if(ms.length&&md.slice(8)<'25')ms.pop();
@@ -229,7 +246,7 @@ function tabPrev(){
   <div class="card"><h2>Hypothèses</h2><div class="row" style="gap:16px">
    ${inp('caHT','CA HT mensuel prévu (€)',p.caHT,'moyenne des 6 derniers mois')}${inp('taux','Taux URSSAF effectif (%)',p.taux,'payé ÷ CA HT sur 12 mois')}${inp('tva','Taux de TVA (%)',p.tva)}
    ${inp('achats','Achats pro / mois (€)',p.achats)}${inp('prelev','Versement perso / mois (€)',p.prelev,'Qonto → CA')}${inp('solde','Solde Qonto actuel (€)',p.solde,DB.meta&&DB.meta.qBal?'relevé au '+DB.meta.qBal.date:'à saisir')}${inp('tvaNow','TVA déjà due à ce jour (€)',p.tvaNow,'retenue − versée')}</div>
-   <p class="mut" style="font-size:12px;margin:8px 0 0">Barème 2026 indicatif : cotisations micro-BNC ${String(p.cotis).replace('.',',')} % + versement libératoire ${String(p.vl).replace('.',',')} % = ${String((p.cotis+p.vl).toFixed(1)).replace('.',',')} %, hors réduction ACRE. Ton taux effectif observé est ${String(p.taux).replace('.',',')} %.</p></div>
+   <p class="mut" style="font-size:12px;margin:8px 0 0">Barème 2026 : 25,6 % de cotisations + 0,2 % de formation = 25,8 % du CA HT. Tes prélèvements correspondent à ce taux, donc sans versement libératoire : l'impôt sur le revenu est payé à part. Ton taux effectif observé est ${String(p.taux).replace('.',',')} %.</p></div>
   <div class="grid k4" style="margin-top:14px">
    ${kpi('À mettre de côté chaque mois',eur(urs+tvaM),`URSSAF ${eur(urs)} + TVA ${eur(tvaM)}`,'neg')}
    ${kpi('Reste mensuel après provisions',eur(ttc-urs-tvaM),`CA HT ${eur(p.caHT)} − URSSAF ${eur(urs)}`)}
@@ -253,13 +270,13 @@ function tabPrev(){
      <tr><td>− Achats pro</td><td class="n neg">−${eur(p.achats)}</td><td class="n mut">${eur(p.achats*12)}</td></tr>
      <tr class="tot"><td>Net avant dépenses perso</td><td class="n">${sgn(netSim)}</td><td class="n mut">${eur(netSim*12)}</td></tr>
      <tr class="mut"><td>TVA collectée à reverser (hors revenu)</td><td class="n">${eur(sim*tvr)}</td><td class="n">${eur(sim*tvr*12)}</td></tr></table>
-    <p class="mut" style="font-size:12px;margin:6px 0 0">L'impôt sur le revenu est inclus dans l'URSSAF tant que tu es au versement libératoire.</p></div>
+    <p class="mut" style="font-size:12px;margin:6px 0 0">L'impôt sur le revenu n'est pas compris : tu le paies à part.</p></div>
    <div><div class="row" style="gap:16px">${inp('target','Net mensuel visé (€)',target)}</div>
     <table><tr><td>CA HT mensuel nécessaire</td><td class="n"><b>${eur(needCA)}</b></td></tr>
      <tr><td>Soit par an</td><td class="n">${eur(needCA*12)}</td></tr>
      <tr><td>Part du plafond micro</td><td class="n ${needCA*12>p.plafond?'neg':''}">${pct(needCA*12/p.plafond)}</td></tr></table>
     <p class="mut" style="font-size:12px;margin:6px 0 0">Net visé + achats pro, divisé par (1 − taux URSSAF).</p></div></div></div>
-  <p class="mut" style="font-size:12px">Barèmes (plafond 83 600 €, franchise TVA 37 500 €, cotisations 25,6 %, versement libératoire 2,2 %) relevés sur des sites tiers pour 2026 : vérifie-les sur urssaf.fr et impots.gouv.fr. Estimations indicatives, pas un conseil fiscal.</p>`;
+  <p class="mut" style="font-size:12px">Barèmes (plafond 83 600 €, franchise TVA 37 500 €, cotisations 25,6 % + 0,2 %) valables pour 2026 : vérifie-les sur urssaf.fr et impots.gouv.fr. Estimations indicatives, pas un conseil fiscal.</p>`;
 }
 // ---------- Contrôles : relevés, déclarations URSSAF, incohérences de factures ----------
 const ACCTS=[['qonto','Qonto (pro)'],['ca','Crédit Agricole (perso)']];
@@ -314,39 +331,19 @@ function updatePill(){
   e.textContent=m[0];e.className='pill '+m[1];
 }
 
-// Déclarations URSSAF : le CA déclaré doit être HT. On compare ce qui a été payé au CA HT / TTC encaissé.
+// Déclarations URSSAF : le CA déclaré doit être HT. Le détail (période, facture d'origine) est dans preuves.js.
 function perKey(k,f){if(f===3){const [y,m]=k.split('-').map(Number);return y+'-T'+Math.ceil(m/3);}return k;}
-function perEnd(k){const m=/^(\d{4})-T(\d)$/.exec(k);return m?m[1]+'-'+String(m[2]*3).padStart(2,'0'):k;}
 function declAnalysis(){
-  const p=params();const f=p.declFreq===3?3:1;const P={};const get=k=>P[k]=P[k]||{k,ht:0,ttc:0,paid:0};
-  for(const t of CL){
-    if(t.cat==='Encaissements clients'){const o=get(perKey(ymOf(t.date),f));o.ht+=t.ht;o.ttc+=t.amount;}
-    else if(t.cat==='URSSAF'){const o=get(perKey(addM(ymOf(t.date),-1),f));o.paid-=t.amount;}
-  }
-  const rows=Object.values(P).sort((a,b)=>a.k<b.k?1:-1);
-  const dataYm=CL.length?ymOf(maxDate()):curYm();
-  const auto=median(rows.filter(r=>r.paid>1&&r.ht>1).map(r=>r.paid/r.ht));
-  const ref=p.refTaux>0?p.refTaux/100:auto;let provision=0;
-  for(const r of rows){
-    r.due=addM(perEnd(r.k),1);const d=DB.decl&&DB.decl[r.k];r.decl=d;r.exp=ref*r.ht;
-    if(d!=null&&d!==''){
-      if(Math.abs(d-r.ht)<=1){r.st='ok';r.msg='Déclaration conforme (HT).';}
-      else if(Math.abs(d-r.ttc)<=1&&r.ttc-r.ht>1){r.st='bad';r.msg='Déclaré en TTC ('+eur(d,2)+') au lieu du HT ('+eur(r.ht,2)+'). Cotisations en trop ≈ '+eur(ref*(d-r.ht),2)+'.';}
-      else{r.st='warn';r.msg='Déclaré '+eur(d,2)+' ≠ CA HT encaissé '+eur(r.ht,2)+'.';}
-    }else if(r.paid>1&&r.ht>1&&ref>0){
-      const dH=Math.abs(r.paid-ref*r.ht)/r.paid,dT=Math.abs(r.paid-ref*r.ttc)/r.paid;
-      if(dH<=0.05){r.st='ok';r.msg='Cohérent avec le CA HT.';}
-      else if(dT<0.05&&r.ttc-r.ht>0.03*r.ht){r.st='bad';r.msg='Payé '+eur(r.paid,2)+' ≈ taux × TTC (attendu '+eur(r.exp,2)+' sur le HT) : déclaré en TTC ? Trop payé ≈ '+eur(r.paid-r.exp,2)+'.';}
-      else{r.st='warn';r.msg='Payé '+eur(r.paid,2)+' pour ≈ '+eur(r.exp,2)+' attendus ('+pct(r.paid/r.ht)+' du HT).';}
-    }else if(r.paid>1&&r.ht<=1){r.st='warn';r.msg='URSSAF payée alors qu\'aucun CA n\'est encaissé sur cette période.';}
-    else if(r.ht>1&&r.paid<=1){
-      if(r.due>=dataYm){r.st='wait';r.msg='À payer d\'ici fin '+r.due+' : ≈ '+eur(r.exp,2)+'.';}
-      else{r.st='bad';r.msg='Aucun paiement URSSAF trouvé : ≈ '+eur(r.exp,2)+' attendus.';}
-      provision+=r.exp;
-    }else{r.st='none';r.msg='Rien à déclarer.';}
-    if((r.st==='bad'||r.st==='warn')&&DB.errOk&&DB.errOk['decl|'+r.k])r.st='ign';
-  }
-  return {rows,ref,auto,f,provision,dataYm};
+  const U=urssafLignes(),rows=U.rows.slice().reverse(),pris=new Set();
+  for(const r of U.rows)for(const c of r.o.l)if(c.f.tx)pris.add(c.f.tx.id);
+  for(const r of rows){const d=DB.decl&&DB.decl[r.k];r.decl=d;
+    if(d!=null&&d!==''){const ht=r.o.ht;
+      if(ht!=null&&Math.abs(d-ht)<=1){r.st='ok';r.msg='Déclaration conforme (HT).';}
+      else if(ht!=null&&Math.abs(d-r.o.l.reduce((a,c)=>a+c.ttc,0))<=1){r.st='bad';r.msg='Déclaré en TTC ('+eur(d,2)+') au lieu du HT ('+eur(ht,2)+').';}
+      else r.msg='Montant saisi : '+eur(d,2)+'. '+r.msg;}
+    if((r.st==='bad'||r.st==='warn')&&DB.errOk&&DB.errOk['decl|'+r.k])r.st='ign';}
+  const rev=CL.filter(t=>t.cat==='Encaissements clients'&&!pris.has(t.id)),attente=rev.filter(t=>ymOf(t.date)>U.dernier),tx=tauxCotis(curYm())+CFP;
+  return {rows,ref:tx,attente,oublis:rev.filter(t=>ymOf(t.date)<=U.dernier),provision:sum(attente,t=>t.ht)*tx};
 }
 function setDecl(k,v){DB.decl=DB.decl||{};const n=parseFloat(String(v).replace(',','.'));if(isNaN(n))delete DB.decl[k];else DB.decl[k]=n;save();render();}
 function ignoreErr(k){DB.errOk=DB.errOk||{};DB.errOk[k]=1;save();render();}
@@ -368,6 +365,7 @@ function invoiceChecks(){
         if(Math.abs(t.ht+t.tva-t.amount)>0.05)msgs.push('HT + TVA ('+eur(t.ht+t.tva,2)+') ≠ montant encaissé ('+eur(t.amount,2)+').');
       }
     }
+    if(/JMPG\d/.test(t.detail||''))msgs.unshift('Facture émise par JUMP mais payée sur ton compte Qonto : la TVA et l\'encaissement reviennent à JUMP. À régulariser avec eux si ce n\'est pas déjà fait.');
     if(msgs.length)out.push({t,msgs});
   }
   return out;
@@ -425,7 +423,7 @@ function capitalCard(){
   <table style="margin-top:10px"><tr><td>Solde Qonto</td><td class="n">${eur(p.solde)}</td></tr>
    <tr><td>− TVA à reverser à l'État <span class="mut">(${view.tvaDed?'TVA déductible incluse':'sans la TVA déductible : coche la case plus bas'})</span></td><td class="n neg">−${eur(tva)}</td></tr>
    <tr class="tot"><td>= Capital net après TVA</td><td class="n">${sgn(net)}</td></tr>
-   <tr class="mut"><td>− URSSAF à provisionner (estimation : taux habituel ${pct(D.ref)} × CA HT non encore payé)</td><td class="n">−${eur(urs)}</td></tr>
+   <tr class="mut"><td>− URSSAF à provisionner (${pct(D.ref)} × CA HT encaissé et pas encore déclaré)</td><td class="n">−${eur(urs)}</td></tr>
    <tr class="tot"><td>= Net après TVA et URSSAF</td><td class="n">${sgn(net2)}</td></tr></table>
   <div class="row" style="margin-top:10px">${inp('solde','Solde Qonto à utiliser (€)',p.solde,hasBal&&DB.meta&&DB.meta.qBal?'lu à la banque, modifiable':'à saisir')}</div></div>`;
 }
@@ -445,7 +443,7 @@ function tabCtl(){
   const get=(a,k)=>S.L[a].find(r=>r.k===k);
   const big={ok:['Tout est bouclé','pos','Tous les mois sont présents et validés.'],warn:[S.todo+' mois à valider','',''],bad:[S.c.manque+' relevé(s) manquant(s)','neg','Importe les exports manquants puis valide chaque mois.'],none:['–','','']}[S.lvl];
   const attente=S.c.attente;
-  const dRows=D.rows;const dAlerts=dRows.filter(r=>r.st==='bad'||r.st==='warn').length;
+  const dRows=D.rows,dAlerts=dRows.filter(r=>r.st==='bad'||r.st==='warn').length,F=factures();
   return `<div class="card" style="border-left:5px solid ${S.lvl==='ok'?'var(--pos)':S.lvl==='bad'?'var(--neg)':'var(--g-perso)'}"><h2>1. Clôture des relevés bancaires</h2>
    <div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end"><div><div style="font-size:26px;font-weight:700" class="${big[1]}">${S.lvl==='ok'?'● ':''}${big[0]}</div><div class="mut">${big[2]}</div></div>
     <div class="mut">${S.c.ok} validés · ${S.c.attente} à valider · ${S.c.verif+S.c.modif} à vérifier · ${S.c.manque} manquants${S.c.cours?' · '+S.c.cours+' en cours':''}</div>
@@ -455,36 +453,36 @@ function tabCtl(){
    months.map(k=>`<tr><td><b>${k}</b></td>${cellStmt(get('qonto',k))}${cellStmt(get('ca',k))}</tr>`).join('')+`</table></div></div>
 
   <div class="card" style="margin-top:14px;border-left:5px solid ${D.rows.some(r=>r.st==='bad')?'var(--neg)':dAlerts?'var(--g-perso)':'var(--pos)'}"><h2>2. Déclarations URSSAF : HT ou TTC ?</h2>
-   <p style="margin:0 0 8px">Le chiffre d'affaires à déclarer est le <b>HT</b>. On compare ce que tu as <b>payé</b> à l'URSSAF avec le taux habituel appliqué au CA HT, puis au CA TTC. Pour une vérification exacte, saisis le montant que tu as réellement déclaré.</p>
-   <div class="row" style="gap:16px"><label style="display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px">Fréquence de déclaration<select onchange="setParam('declFreq',this.value)"><option value="1" ${D.f===1?'selected':''}>Mensuelle</option><option value="3" ${D.f===3?'selected':''}>Trimestrielle</option></select></label>
-    ${inp('refTaux','Taux de référence (%)',D.ref*100,D.auto&&!(DB.params&&DB.params.refTaux>0)?'calculé : médiane de tes paiements':'saisi à la main')}
-    ${DB.params&&DB.params.refTaux>0?'<button onclick="setParam(\'refTaux\',\'\')">Revenir au calcul auto</button>':''}</div>
-   <div class="scroll" style="margin-top:8px"><table><tr><th>Période</th><th class="n">CA HT encaissé</th><th class="n">CA TTC</th><th class="n">URSSAF payée</th><th class="n">Attendu (HT)</th><th class="n">CA déclaré (optionnel)</th><th>Verdict</th></tr>`+
-   dRows.map(r=>{const cls={ok:'st-ok',bad:'st-bad',warn:'st-warn',wait:'st-wait',none:'st-mut',ign:'st-mut'}[r.st];const lab={ok:'OK',bad:'Erreur probable',warn:'À vérifier',wait:'À venir',none:'–',ign:'Ignoré'}[r.st];
-    return `<tr><td><b>${r.k}</b></td><td class="n">${eur(r.ht,2)}</td><td class="n mut">${eur(r.ttc,2)}</td><td class="n">${eur(r.paid,2)}</td><td class="n">${r.ht>0?eur(r.exp,2):'–'}</td>
-    <td class="n"><input type="number" step="any" value="${r.decl!=null?r.decl:''}" placeholder="–" style="width:110px" data-k="${r.k}" onchange="setDecl(this.dataset.k,this.value)"></td>
-    <td><span class="pill ${cls}">${lab}</span> <span class="mut" style="font-size:12px">${esc(r.msg)}</span>${r.st==='bad'||r.st==='warn'?` <button data-k="decl|${r.k}" onclick="ignoreErr(this.dataset.k)">Ignorer</button>`:r.st==='ign'?` <button data-k="decl|${r.k}" onclick="unIgnore(this.dataset.k)">Rétablir</button>`:''}</td></tr>`;}).join('')+`</table></div>
-   <p class="mut" style="font-size:12px;margin:8px 0 0">Hypothèse : le paiement du mois M concerne le CA du mois M−1 (ou du trimestre précédent). Si tu paies autrement, un « À vérifier » peut être un faux positif : ignore-le. Un trop-payé en TTC se régularise dans ton espace URSSAF en corrigeant la déclaration.</p></div>
+   <p style="margin:0 0 8px">Le chiffre d'affaires à déclarer est le <b>HT</b>. Le mois déclaré est lu dans le libellé du prélèvement, puis l'app cherche la facture qui donne exactement ce montant. Clique sur 🏦 pour ouvrir la ligne du relevé, sur ✉ pour ouvrir le mail.</p>
+   <div class="row" style="gap:16px">${inp('acreFin','Dernier mois d\'ACRE (AAAAMM)',params().acreFin||202506,'cotisations réduites de moitié jusque-là')}</div>
+   <div class="scroll" style="margin-top:8px"><table class="preuve"><tr><th>Période déclarée</th><th class="n">URSSAF payée</th><th>Relevé bancaire</th><th class="n">CA déclaré retrouvé</th><th>Facture d'origine</th><th class="n">CA déclaré (optionnel)</th><th>Verdict</th></tr>`+
+   dRows.map(r=>`<tr><td><b>${ymLabel(r.k)}</b></td><td class="n">${eur(r.paye,2)}</td><td>${r.tx.map(t=>relLink(t)).join('<br>')}</td><td class="n">${eur(r.o.base,2)}<div class="mut" style="font-size:12px">${r.o.mode?r.o.mode.toUpperCase():'estimé'} × ${pct(r.taux)}</div></td><td>${r.o.l.map(factLien).join('')||'<span class="mut">Aucune facture ne correspond</span>'}</td>
+    <td class="n"><input type="number" step="any" value="${r.decl!=null?r.decl:''}" placeholder="–" style="width:110px" data-k="${r.k}" onchange="setDecl(this.dataset.k,this.value)" aria-label="CA déclaré ${ymLabel(r.k)}"></td>
+    <td>${vPill(r.st)} <span class="mut" style="font-size:12px">${esc(r.msg)}</span>${r.st==='bad'||r.st==='warn'?` <button data-k="decl|${r.k}" onclick="ignoreErr(this.dataset.k)">Ignorer</button>`:r.st==='ign'?` <button data-k="decl|${r.k}" onclick="unIgnore(this.dataset.k)">Rétablir</button>`:''}</td></tr>`).join('')+`</table></div>
+   ${D.oublis.length?`<p style="margin:10px 0 0"><b>Encaissements sans déclaration retrouvée</b> (déclarés pour un autre montant, ou oubliés) :</p>${D.oublis.map(t=>`<div>${eur(t.amount,2)} de ${esc(t.label)} ${relLink(t)}</div>`).join('')}`:''}
+   <p class="mut" style="font-size:12px;margin:8px 0 0">Un trop-payé en TTC se régularise dans ton espace URSSAF en corrigeant la déclaration. Le tableau complet, avec la TVA, est dans l'onglet Pro.</p></div>
 
   <div class="card" style="margin-top:14px;border-left:5px solid ${I.length?'var(--g-perso)':'var(--pos)'}"><h2>3. Incohérences sur les factures encaissées (TVA / HT / TTC)</h2>
-   ${I.length?`<div class="scroll"><table><tr><th>Date</th><th>Client</th><th class="n">TTC</th><th class="n">HT</th><th class="n">TVA</th><th>Problème</th><th></th></tr>`+
-   I.map(({t,msgs})=>`<tr><td>${t.date}</td><td>${esc(t.label)}</td><td class="n">${eur(t.amount,2)}</td><td class="n">${eur(t.ht,2)}</td><td class="n">${eur(t.tva,2)}</td><td>${msgs.map(esc).join('<br>')}</td><td><button data-k="inv|${esc(t.id)}" onclick="ignoreErr(this.dataset.k)">Ignorer</button></td></tr>`).join('')+`</table></div>`:'<p class="pos" style="margin:0">Aucune incohérence détectée sur les factures encaissées.</p>'}</div>`;
+   ${I.length?`<div class="scroll"><table><tr><th>Date</th><th>Client</th><th class="n">TTC</th><th class="n">HT</th><th class="n">TVA</th><th>Preuves</th><th>Problème</th><th></th></tr>`+
+   I.map(({t,msgs})=>`<tr><td>${t.date}</td><td>${esc(t.label)}</td><td class="n">${eur(t.amount,2)}</td><td class="n">${eur(t.ht,2)}</td><td class="n">${eur(t.tva,2)}</td><td>${relLink(t)}<br>${(f=>f&&f.url?mailLink(f.url,'Facture '+f.num):'')(F.find(f=>f.tx&&f.tx.id===t.id))}</td><td>${msgs.map(esc).join('<br>')}</td><td><button data-k="inv|${esc(t.id)}" onclick="ignoreErr(this.dataset.k)">Ignorer</button></td></tr>`).join('')+`</table></div>`:'<p class="pos" style="margin:0">Aucune incohérence détectée sur les factures encaissées.</p>'}</div>`;
 }
 
 // ---------- Guide et visite guidée ----------
 const TOUR=[
  {tab:'syn',t:'Bienvenue dans Budget réel',h:'Cette page réunit ton compte pro <b>Qonto</b> et ton compte perso <b>Crédit Agricole</b> à partir de tes relevés PDF et de tes exports CSV. Tes données sont enregistrées dans ta base privée, les mêmes sur ton Mac et ton téléphone. Cette visite dure 2 minutes : tu peux la rouvrir avec « ? Guide » en haut.'},
  {tab:'syn',t:'1. Importer tes données',h:'Chaque mois, importe ton relevé <b>PDF du Crédit Agricole</b> et l\'export CSV de Qonto avec <b>Importer un dossier</b> (ou « Importer des fichiers »). Les opérations déjà connues sont ignorées : tu peux réimporter sans risque.'},
- {tab:'rap',t:'Rappels',h:'L\'onglet <b>Rappels</b> signale un mois sans facture, une déclaration URSSAF à faire et les frais pro à envoyer à JUMP. Tu peux aussi ajouter ces échéances à ton agenda.'},
+ {tab:'flux',t:'Flux',h:'L\'onglet <b>Flux</b> montre d\'où vient ton argent et où il part, par mois, trimestre ou année. « Suivre un montant » retrace un paiement d\'un compte à l\'autre jusqu\'à ce qu\'il en reste aujourd\'hui.'},
+ {tab:'tac',t:'Tâches',h:'L\'onglet <b>Tâches</b> liste ce qui est à cocher chaque mois (facture, URSSAF, JUMP…) et tes <b>tâches de fond</b>, suivies par un point mensuel jusqu\'à ta décision.'},
+ {tab:'rap',t:'Rappels',h:'L\'onglet <b>Rappels</b> range chaque facture dans le mois travaillé, suit ton salaire et tes frais JUMP d\'après tes mails, et met tes échéances dans Google Agenda.'},
  {tab:'ctl',t:'2. Clôturer chaque mois',h:'L\'onglet <b>Contrôles</b> repère les mois <b>sans relevé</b> (rouge), les mois <b>présents à valider</b> (bleu), les mois <b>à vérifier</b> (orange : trou de plusieurs jours, opérations « en cours »). Clique sur <b>Valider</b> quand tu as vérifié : le mois passe au <b>vert</b>. Le voyant en haut de page devient vert quand tout est bouclé.'},
- {tab:'ctl',t:'3. Déclarations : HT ou TTC ?',h:'Ton chiffre d\'affaires doit être déclaré en <b>HT</b>. Le 2e bloc compare ce que tu as payé à l\'URSSAF avec le CA HT et TTC encaissé. Un paiement proche du taux × TTC signale une <b>erreur probable</b> et le trop-payé estimé. Tu peux saisir le montant déclaré pour une vérification exacte.'},
+ {tab:'ctl',t:'3. Déclarations : HT ou TTC ?',h:'Ton chiffre d\'affaires doit être déclaré en <b>HT</b>. Le 2e bloc retrouve la facture qui a servi à chaque déclaration et dit si elle a été déclarée en HT ou en TTC. Les liens 🏦 ouvrent la ligne exacte du relevé, les liens ✉ le mail de la facture.'},
  {tab:'ctl',t:'4. Incohérences de factures',h:'Le 3e bloc liste les factures encaissées dont la TVA paraît bizarre : TVA absente chez un client habituellement facturé avec TVA, taux inhabituel, HT = TTC… « Ignorer » masque un faux positif.'},
  {tab:'pro',t:'5. La TVA à reverser',h:'<b>TVA collectée</b> = TVA incluse dans les factures encaissées. <b>TVA à reverser</b> = collectée − déjà versée au SIE (− TVA déductible si tu coches la case). C\'est de l\'argent qui n\'est pas à toi : il est provisionné.'},
  {tab:'pro',t:'6. Capital net',h:'Le bloc <b>Capital net</b> soustrait la TVA à reverser de ton solde Qonto : c\'est ce qui t\'appartient vraiment. La ligne suivante retire aussi une estimation de l\'URSSAF non encore payée.'},
  {tab:'pro',t:'7. Frais pro potentiels',h:'L\'app repère les dépenses classées <b>perso</b> qui ressemblent à des achats pro (logiciels, matériel, péages, repas d\'affaires…) et estime la <b>TVA récupérable</b>. « Passer en achat pro » les reclasse ; la TVA n\'est récupérable qu\'avec une facture à ton nom d\'entreprise.'},
  {tab:'todo',t:'8. Valider les classements',h:'Les opérations ambiguës arrivent dans <b>À valider</b>. Ton choix s\'applique à tous les achats du même marchand et il est mémorisé.'},
  {tab:'prev',t:'9. Prévisions',h:'Projection de trésorerie sur 6 mois, jauges de plafond micro et simulateur de revenu. Les champs sont modifiables.'},
- {tab:'guide',t:'10. Ta routine mensuelle',h:'Le dernier onglet, <b>Guide</b>, résume la routine en 5 étapes et explique le vocabulaire. Bonne gestion !'}
+ {tab:'guide',t:'10. Ta routine mensuelle',h:'Le dernier onglet, <b>Guide</b>, résume la routine en 6 étapes et explique le vocabulaire. Bonne gestion !'}
 ];
 let tour={i:-1};
 function startTour(i){tour.i=i||0;showTour();}
@@ -502,6 +500,7 @@ function tabGuide(){
    <li>Récupère le relevé PDF du Crédit Agricole et l'export CSV de Qonto du mois écoulé, puis <b>importe-les</b>.</li>
    <li>Onglet <b>Contrôles</b> : aucun relevé manquant ? Clique sur <b>Valider</b> pour chaque mois : le voyant passe au vert.</li>
    <li>Dans le même onglet : paiement URSSAF cohérent avec le CA <b>HT</b> ? Aucune facture signalée ?</li>
+   <li>Onglet <b>Tâches</b> : coche ce qui est fait et note le point du mois sur tes tâches de fond.</li>
    <li>Onglet <b>À valider</b> : classe les nouvelles opérations ambiguës.</li>
    <li>Onglet <b>Pro</b> : regarde la TVA à reverser et le capital net, puis les frais pro potentiels (garde les factures !).</li></ol>
    <div class="row" style="margin-top:12px"><button class="primary" onclick="startTour(0)">Lancer la visite guidée</button></div></div>
@@ -519,102 +518,20 @@ function tabGuide(){
    <li>Estimations indicatives, pas un conseil fiscal : vérifie sur urssaf.fr et impots.gouv.fr.</li></ul></div></div>`;
 }
 function capKpi(){const sa=stats(CL),p=params();const tva=Math.max(0,sa.tvaDue);const n=p.solde-tva;return kpi('Capital net après TVA',eur(n),`Solde Qonto ${eur(p.solde)} − TVA à reverser ${eur(tva)}`,n<0?'neg':'');}
-function bd(k,nTodo){const n=k==='todo'?nTodo:k==='ctl'?ctlIssues().n:k==='rap'?alerts().length:0;return n?`<span class="badge">${n}</span>`:'';}
-// ---------- Rappels : facture mensuelle, URSSAF, frais JUMP, agenda ----------
-const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
-const ymLabel=k=>MOIS[+k.slice(5,7)-1]+' '+k.slice(0,4);
-const ymAdd=(k,n)=>{const d=new Date(+k.slice(0,4),+k.slice(5,7)-1+n,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');};
-const todayYM=()=>{const t=new Date();return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0');};
-function setFlag(map,k,v){DB[map]=DB[map]||{};if(v)DB[map][k]=true;else delete DB[map][k];save();render();}
-function invoiceRows(){
-  const cur=todayYM(),rev=CL.filter(x=>x.cat==='Encaissements clients');const rows=[];
-  for(let i=11;i>=0;i--){const k=ymAdd(cur,-i);const r=rev.filter(x=>x.date.startsWith(k));
-    rows.push({k,n:r.length,sum:sum(r,x=>x.amount),clients:[...new Set(r.map(x=>x.label))],ticked:!!(DB.inv&&DB.inv[k])});}
-  return rows;
-}
-function expectedClients(){// clients ayant payé au moins 3 des 6 derniers mois écoulés
-  const cur=todayYM(),rev=CL.filter(x=>x.cat==='Encaissements clients'),cnt={};
-  for(let i=1;i<=6;i++){const k=ymAdd(cur,-i);for(const n of new Set(rev.filter(x=>x.date.startsWith(k)).map(x=>x.label)))cnt[n]=(cnt[n]||0)+1;}
-  return Object.keys(cnt).filter(n=>cnt[n]>=3);
-}
-function jumpItems(){
-  const lim=view.jump==='all'?'':ymAdd(todayYM(),-3)+'-01';
-  return CL.filter(t=>t.group==='pro'&&t.amount<0&&t.date>=lim&&!(DB.sent&&DB.sent[t.id]));
-}
-function alerts(){
-  const A=bankAlerts();if(!CL.length)return A;const p=params(),t=new Date(),cur=todayYM(),prev=ymAdd(cur,-1),day=t.getDate();
-  const inv=invoiceRows(),byK=Object.fromEntries(inv.map(r=>[r.k,r]));
-  const ok=r=>r&&(r.n>0||r.ticked);
-  if(!ok(byK[cur])&&day>=p.invDay)A.push({lvl:'neg',txt:`Aucune facture ni encaissement pour ${ymLabel(cur)} (alerte à partir du ${p.invDay}).`});
-  if(!ok(byK[prev]))A.push({lvl:'neg',txt:`Aucune facture ni encaissement pour ${ymLabel(prev)}.`});
-  const due=new Date(t.getFullYear(),t.getMonth()+1,0).getDate()-day;// jours avant fin de mois
-  if(!(DB.urs&&DB.urs[prev])&&due<=7)A.push({lvl:'neg',txt:`Déclaration URSSAF du CA de ${ymLabel(prev)} à faire avant le dernier jour du mois (${due} jour${due>1?'s':''}).`});
-  const nj=jumpItems().filter(x=>x.date.startsWith(prev)).length;
-  if(nj&&day>=p.jumpDay)A.push({lvl:'warn',txt:`${nj} frais pro de ${ymLabel(prev)} à envoyer à JUMP.`});
-  const md=maxDate();if(md&&(t-new Date(md))/864e5>10)A.push({lvl:'warn',txt:`Données bancaires arrêtées au ${md} : récupère tes dernières opérations (« Banques » ou import de fichiers) pour des alertes fiables.`});
-  return A;
-}
-function alertsHtml(){const A=alerts();if(!A.length)return '';
-  return `<div class="card" style="margin-top:14px;border-left:5px solid var(--neg)"><h2>À faire</h2>${A.map(a=>`<div style="margin:4px 0">${a.lvl==='neg'?'🔴':'🟠'} ${esc(a.txt)}</div>`).join('')}<a href="#" onclick="setTab('rap');return false">Ouvrir les rappels</a></div>`;}
-function icsDate(d){return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');}
-function nextDay(day){const t=new Date();let d=new Date(t.getFullYear(),t.getMonth(),Math.min(day,28));if(d<new Date(t.getFullYear(),t.getMonth(),t.getDate()))d=new Date(t.getFullYear(),t.getMonth()+1,Math.min(day,28));return d;}
-function exportICS(){
-  const p=params(),stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
-  const ev=(uid,title,desc,start,rule)=>['BEGIN:VEVENT','UID:'+uid+'@budget-reel','DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+icsDate(start),'RRULE:'+rule,'SUMMARY:'+title,'DESCRIPTION:'+desc,
-    'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+title,'TRIGGER:PT9H','END:VALARM','END:VEVENT'];
-  let L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Budget reel//FR','CALSCALE:GREGORIAN'];
-  L=L.concat(ev('facture','Facturer le mois','Envoyer la facture du mois au client.',nextDay(p.invDay),'FREQ=MONTHLY;COUNT=24'));
-  L=L.concat(ev('urssaf','Déclarer le CA à l\'URSSAF','Déclaration mensuelle du CA du mois précédent (avant la fin du mois).',nextDay(p.ursDay),'FREQ=MONTHLY;COUNT=24'));
-  L=L.concat(ev('jump','Envoyer les frais pro à JUMP','Ouvrir Budget réel > Rappels > Frais à envoyer à JUMP.',nextDay(p.jumpDay),'FREQ=MONTHLY;COUNT=24'));
-  if(p.tvaFreq>0)L=L.concat(ev('tva','Déclarer et payer la TVA','Vérifier le montant dans Budget réel > Pro > TVA.',nextDay(p.tvaDay),'FREQ=MONTHLY;INTERVAL='+(p.tvaFreq===1?1:3)+';COUNT=24'));
-  L.push('END:VCALENDAR');download('rappels-budget-reel.ics',L.join('\r\n'),'text/calendar');
-}
-function jumpText(items){const by={};for(const t of items)(by[t.date.slice(0,7)]=by[t.date.slice(0,7)]||[]).push(t);
-  return Object.keys(by).sort().map(k=>ymLabel(k)+'\n'+by[k].sort((a,b)=>a.date<b.date?-1:1).map(t=>`- ${t.date} · ${t.label} · ${(-t.amount).toFixed(2).replace('.',',')} € TTC${t.tva?' (TVA '+Math.abs(t.tva).toFixed(2).replace('.',',')+' €)':''}`).join('\n')).join('\n\n');}
-async function copyJump(){const it=jumpItems();const s='Frais professionnels à transmettre\n\n'+jumpText(it);
-  try{await navigator.clipboard.writeText(s);toast('Liste copiée ('+it.length+' frais)');}catch(e){prompt('Copie la liste :',s);}}
-function jumpCSV(){const it=jumpItems().sort((a,b)=>a.date<b.date?-1:1);
-  download('frais-pro-jump.csv','\uFEFFdate;fournisseur;categorie;ttc;tva;justificatif\n'+it.map(t=>[t.date,'"'+t.label.replace(/"/g,'""')+'"',t.cat,String(-t.amount).replace('.',','),String(Math.abs(t.tva)).replace('.',','),t.src==='qonto'?(t.just?'oui':'manquant'):'à fournir'].join(';')).join('\n'),'text/csv');}
-function markAllSent(){for(const t of jumpItems())DB.sent[t.id]=true;save();render();}
-function tabRap(){
-  const p=params(),cur=todayYM(),inv=invoiceRows().reverse(),exp=expectedClients(),jl=jumpItems().sort((a,b)=>a.date<b.date?1:-1);
-  const A=alerts(),prev=ymAdd(cur,-1);const nsel=(k,l,v,opts)=>`<label style="display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px">${l}<select onchange="setParam('${k}',this.value)">${opts.map(o=>`<option value="${o[0]}" ${+v===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></label>`;
-  return `${A.length?`<div class="card" style="border-left:5px solid var(--neg)"><h2>Alertes en cours</h2>${A.map(a=>`<div style="margin:4px 0">${a.lvl==='neg'?'🔴':'🟠'} ${esc(a.txt)}</div>`).join('')}</div>`:'<div class="card" style="border-left:5px solid var(--pos)">✅ Aucune alerte en cours.</div>'}
-  <div class="grid k2" style="margin-top:14px">
-  <div class="card"><h2>Facturation : 1 mois = 1 facture</h2><p class="mut" style="font-size:12px;margin:0 0 8px">Un mois est « OK » si un encaissement client est arrivé, ou si tu coches « facture envoyée » (facture émise mais pas encore payée).</p>
-   <table><tr><th>Mois</th><th>Statut</th><th class="n">Encaissé</th><th>Facture envoyée</th></tr>`+
-   inv.map(r=>{const ok=r.n>0||r.ticked,future=r.k===cur&&new Date().getDate()<p.invDay;
-     return `<tr><td>${ymLabel(r.k)}</td><td>${ok?'✅ '+(r.n?r.clients.map(esc).join(', '):'envoyée'):future?'⏳ en attente':'🔴 aucune facture'}</td><td class="n">${r.n?eur(r.sum):'–'}</td><td><input type="checkbox" data-k="${r.k}" ${r.ticked?'checked':''} onchange="setFlag('inv',this.dataset.k,this.checked)"></td></tr>`;}).join('')+`</table>
-   ${exp.length?`<p class="mut" style="font-size:12px;margin:8px 0 0">Clients réguliers : ${exp.map(esc).join(', ')}. ${exp.filter(n=>!CL.some(x=>x.cat==='Encaissements clients'&&x.label===n&&x.date.startsWith(cur))).map(n=>'<b>'+esc(n)+'</b> pas encore payé en '+ymLabel(cur)).join(' · ')}</p>`:''}</div>
-  <div class="card"><h2>URSSAF : déclaration mensuelle du CA</h2><p class="mut" style="font-size:12px;margin:0 0 8px">Le CA d'un mois se déclare avant la fin du mois suivant. Coche quand c'est fait.</p>
-   <table><tr><th>CA du mois</th><th>À déclarer avant le</th><th>Déclaré</th></tr>`+
-   [0,1,2,3,4,5].map(i=>ymAdd(prev,-i)).map(k=>{const n=ymAdd(k,2),dl=new Date(+n.slice(0,4),+n.slice(5,7)-1,0);const done=!!(DB.urs&&DB.urs[k]);const late=!done&&dl<new Date();
-     return `<tr><td>${ymLabel(k)}</td><td>${dl.toLocaleDateString('fr-FR')}</td><td><input type="checkbox" data-k="${k}" ${done?'checked':''} onchange="setFlag('urs',this.dataset.k,this.checked)"> ${late?'<span class="neg">en retard ?</span>':''}</td></tr>`;}).join('')+`</table></div></div>
-  <div class="card" style="margin-top:14px"><h2>Frais pro à envoyer à JUMP</h2>
-   <div class="row"><select onchange="view.jump=this.value;render()"><option value="3m" ${view.jump!=='all'?'selected':''}>3 derniers mois</option><option value="all" ${view.jump==='all'?'selected':''}>Tout l'historique</option></select>
-   <button onclick="copyJump()">Copier la liste</button><button onclick="jumpCSV()">Télécharger (CSV)</button><button onclick="markAllSent()">Tout marquer comme envoyé</button><span class="mut">${jl.length} frais · ${eur(sum(jl,t=>-t.amount))} TTC</span></div>
-   <div class="scroll"><table><tr><th>Envoyé</th><th>Date</th><th>Fournisseur</th><th>Catégorie</th><th class="n">TTC</th><th class="n">TVA</th><th>Justificatif</th></tr>`+
-   jl.slice(0,300).map(t=>`<tr><td><input type="checkbox" data-k="${esc(t.id)}" onchange="setFlag('sent',this.dataset.k,this.checked)"></td><td>${t.date}</td><td>${esc(t.label)}</td><td class="mut">${esc(t.cat)}</td><td class="n">${eur(-t.amount,2)}</td><td class="n mut">${t.tva?eur(Math.abs(t.tva),2):''}</td><td>${t.src==='qonto'?(t.just?'📎':'<span class="neg">manquant</span>'):'<span class="mut">à fournir</span>'}</td></tr>`).join('')+`</table></div>
-   <p class="mut" style="font-size:12px;margin:8px 0 0">Liste = achats classés « pro » non cochés. Un achat perso classé pro par erreur se corrige dans Transactions. La colonne justificatif vient de Qonto (ré-importe le CSV après avoir joint tes factures).</p></div>
-  <div class="card" style="margin-top:14px"><h2>Rappels dans ton agenda (Mac et iPhone)</h2>
-   <div class="row" style="gap:16px">${inp('invDay','Facturer le (jour du mois)',p.invDay)}${inp('ursDay','Déclarer URSSAF le',p.ursDay)}${inp('jumpDay','Frais JUMP le',p.jumpDay)}${nsel('tvaFreq','Déclaration TVA',p.tvaFreq,[[0,'Aucun rappel'],[1,'Mensuelle'],[3,'Trimestrielle']])}${p.tvaFreq?inp('tvaDay','TVA le',p.tvaDay):''}</div>
-   <p style="margin:10px 0"><button class="primary" onclick="exportICS()">Télécharger les rappels (.ics)</button></p>
-   <p class="mut" style="font-size:12px;margin:0">Ouvre le fichier : Calendrier (Mac) ou Fichiers (iPhone) propose de l'ajouter. Les rappels reviennent chaque mois pendant 2 ans, avec une alerte à 9 h. Les alertes ci-dessus se mettent à jour à chaque ouverture de l'application.</p></div>`;
-}
-const TABS=[['syn','Synthèse'],['rap','Rappels'],['ctl','Contrôles'],['pro','Pro : CA, URSSAF, TVA'],['prev','Prévisions'],['perso','Perso'],['inv','Investissements'],['todo','À valider'],['tx','Transactions'],['guide','Guide']];
+function bd(k,nTodo){const n=k==='todo'?nTodo:k==='ctl'?ctlIssues().n:k==='rap'?alerts().length:k==='tac'?tachesNb():0;return n?`<span class="badge">${n}</span>`:'';}
+const TABS=[['syn','Synthèse'],['flux','Flux'],['tac','Tâches'],['rap','Rappels'],['ctl','Contrôles'],['pro','Pro : CA, URSSAF, TVA'],['prev','Prévisions'],['perso','Perso'],['inv','Investissements'],['todo','À valider'],['tx','Transactions'],['guide','Guide']];
 function render(keepFocus){
   document.body.classList.toggle('locked',!sync.ready);
   const ab=document.getElementById('acctBtn');if(ab)ab.textContent=(sync.user&&sync.user.email)||'Mon compte';
   if(!sync.ready){document.getElementById('app').innerHTML=gateHtml();return;}
   recompute();const L=sel();
-  const ps=document.getElementById('fPeriod');const years=[...new Set(CL.map(t=>t.date.slice(0,4)))].sort().reverse();
-  ps.innerHTML='<option value="all">Toute la période</option><option value="ttm">12 derniers mois</option>'+years.map(y=>`<option value="${y}">${y}</option>`).join('');ps.value=view.period;
+  const ps=document.getElementById('fPeriod');ps.innerHTML=perOptions();ps.value=view.period;
   document.getElementById('fAcct').value=view.acct;
   const nTodo=CL.filter(t=>t.review).length;updatePill();
   document.getElementById('nav').innerHTML=TABS.map(([k,n])=>`<button class="${view.tab===k?'on':''}" onclick="setTab('${k}')">${n}${bd(k,nTodo)}</button>`).join('');
   const app=document.getElementById('app');
   if(!DB.tx.length){app.innerHTML=`<div class="drop" id="drop"><h2 style="color:var(--ink)">Glisse ici tes relevés</h2><p>Tes relevés <b>PDF du Crédit Agricole</b> (ou l'export CSV) et l'export CSV de <b>Qonto</b> (Transactions → Exporter → CSV). Les opérations sont enregistrées dans ta base privée.</p><p class="folder">Le plus simple : clique sur « Importer un dossier » et choisis le dossier de tes relevés. Les PDF et les CSV sont lus automatiquement.</p><p>Tu viens de l'ancienne page ? <a href="#" onclick="document.getElementById('rulesFile').click();return false">Importe ton fichier JSON</a>.</p><button class="primary folder" onclick="importFolder()">Importer un dossier</button> <button onclick="document.getElementById('file').click()">Choisir des fichiers</button></div>`;return;}
-  const f={syn:tabSyn,rap:tabRap,ctl:tabCtl,pro:tabPro,prev:tabPrev,perso:tabPerso,inv:tabInv,todo:tabTodo,tx:tabTx,guide:tabGuide}[view.tab];
+  const f={syn:tabSyn,flux:tabFlux,tac:tabTac,rap:tabRap,ctl:tabCtl,pro:tabPro,prev:tabPrev,perso:tabPerso,inv:tabInv,todo:tabTodo,tx:tabTx,guide:tabGuide}[view.tab];
   const st=keepFocus&&document.activeElement&&document.activeElement.type==='search'?document.activeElement.selectionStart:null;
   app.innerHTML=f(L);
   if(st!==null){const i=app.querySelector('input[type=search]');if(i){i.focus();i.setSelectionRange(st,st);}}

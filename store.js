@@ -2,7 +2,7 @@
 // Le reste de l'app modifie DB puis appelle save(). On compare DB à SNAP (dernier état confirmé par la base)
 // et on n'envoie que les différences, en un seul lot : tout passe ou rien ne passe.
 const KINDS=['ov','tvaOk','params','meta','inv','urs','sent','stmt','decl','errOk'];
-const KIND_LABEL={tx:'Opérations bancaires',ov:'Catégories choisies',tvaOk:'Choix de TVA récupérable',params:'Hypothèses et réglages',meta:'Soldes lus dans les CSV',inv:'Factures cochées',urs:'Déclarations URSSAF cochées',sent:'Frais envoyés à JUMP',stmt:'Mois validés',decl:'CA déclarés saisis',errOk:'Alertes ignorées',priv:'Règles personnelles'};
+const KIND_LABEL={tx:'Opérations bancaires',ov:'Catégories choisies',tvaOk:'Choix de TVA récupérable',params:'Hypothèses et réglages',meta:'Soldes, tâches et fiche société',inv:'Factures cochées',urs:'Déclarations URSSAF cochées',sent:'Frais envoyés à JUMP',stmt:'Mois validés',decl:'CA déclarés saisis',errOk:'Alertes ignorées',priv:'Règles personnelles'};
 const emptyDB=()=>Object.assign({tx:[]},Object.fromEntries(KINDS.map(k=>[k,{}])));
 const sync={client:null,user:null,ready:false,running:null,timer:null,err:'',loadErr:'',version:null,lastCheck:0,persist:true};
 const SEP='\u0001';
@@ -63,7 +63,7 @@ async function fetchAll(){
 function adopt(r){DB=r.db;setPriv(r.priv);SNAP=flatten(DB,PRIV);sync.version=r.version;sync.ready=true;sync.loadErr='';}
 async function firstLoad(){
   sync.ready=false;sync.loadErr='';render();
-  try{adopt(await fetchAll());sync.lastCheck=Date.now();setStatus('À jour');render();if(!/[?&]state=/.test(location.search))maybeTour();bankInit();}
+  try{adopt(await fetchAll());sync.lastCheck=Date.now();setStatus('À jour');render();if(!/[?&]state=/.test(location.search))maybeTour();bankInit();initDocs().then(hashOpen);}
   catch(e){sync.loadErr=explain(e);render();}
 }
 // Reprend les changements faits sur l'autre appareil. Jamais pendant une saisie ni s'il reste des changements à envoyer.
@@ -80,7 +80,7 @@ async function refresh(force){
       const r=await fetchAll();if(!sync.ready||sync.running||gen!==sync.gen||pendingCount()||(!force&&typing()))return;
       adopt(r);render();
     }
-    if(Date.now()-banksAt>36e5)loadBanks().then(render,()=>{});
+    if(Date.now()-banksAt>36e5){loadBanks().then(render,()=>{});initDocs();}
     setStatus('À jour · '+hm());
   }catch(e){setStatus('Actualisation impossible : '+explain(e),true);}
 }
@@ -147,7 +147,7 @@ async function doLogin(ev){
   }catch(e){msg='Connexion impossible : '+explain(e);}
   if($('aMsg'))$('aMsg').textContent=msg;b.disabled=false;b.textContent='Se connecter';
 }
-function forget(){BANKS={};bankInfo=null;DB=emptyDB();setPriv({});SNAP=flatten(DB,PRIV);sync.user=null;sync.owner=null;sync.ready=false;sync.version=null;sync.err='';sync.loadErr='';clearTimeout(sync.timer);showErr();setStatus('');}
+function forget(){DOCS=[];gLink=null;BANKS={};bankInfo=null;DB=emptyDB();setPriv({});SNAP=flatten(DB,PRIV);sync.user=null;sync.owner=null;sync.ready=false;sync.version=null;sync.err='';sync.loadErr='';clearTimeout(sync.timer);showErr();setStatus('');}
 async function doLogout(){
   if(pendingCount()&&!(await push())&&!confirm('Des modifications ne sont pas enregistrées et seront perdues. Se déconnecter quand même ?'))return;
   try{await sync.client.auth.signOut({scope:'local'});}catch(e){}

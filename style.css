@@ -82,3 +82,32 @@ a.pill{cursor:pointer;text-decoration:none;margin-left:8px}
  .todo details table{font-weight:400}
 }
 @media(min-width:760px){.only-m{display:none!important}}
+
+/* --- Preuves, flux, exercices --- */
+a.src{display:inline-block;padding:1px 7px;border:1px solid var(--line);border-radius:10px;font-size:12px;text-decoration:none;color:var(--acc);background:#fff;white-space:nowrap;margin:1px 0}a.src:hover{background:#eef2ff}
+a.btn{display:inline-block;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);text-decoration:none}
+.tag2{border:1px solid var(--line);border-radius:8px;padding:0 6px;font-size:11px;color:var(--mut)}
+.fact+.fact{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.releve .cible td{background:#fff1d6;font-weight:600}.releve th{position:sticky;top:0;background:#fff}
+#authBox>.card:has(.releve){width:min(860px,100%)}
+.alerte{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:6px 0}.alerte button{padding:3px 9px;font-size:12px;white-space:nowrap}
+.k3{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.exo{text-align:left;display:block;width:100%}.exo.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.exl{display:flex;justify-content:space-between;gap:10px;padding:3px 0}.exl span{color:var(--mut)}.exl b{font-size:16px;font-variant-numeric:tabular-nums}
+summary{cursor:pointer}.scroll:has(>.preuve){max-height:none}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}.seg button{border:0;border-radius:0}.seg button+button{border-left:1px solid var(--line)}.seg .on{background:var(--acc);color:#fff}
+input[type=month]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
+.sk path{opacity:.32;transition:opacity .15s}.sk path:hover{opacity:.75}.sk .lnk{cursor:pointer}.sk .lnk:hover .sl,.sk .lnk:focus .sl{text-decoration:underline}
+.sk text{paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;fill:var(--ink)}.sk .sl{font-size:12px}.sk .sv{font-size:11px;fill:var(--mut)}
+.lieu{border-left:4px solid;padding:4px 0 4px 12px}.lieu b{font-size:20px}.lieu .mut{font-size:12px}
+@media(max-width:759px){.tx>tbody>tr>td:nth-child(7){grid-area:4/1/5/3}.preuve{min-width:760px}.exl b{font-size:15px}}
+
+/* --- Tâches, fiche société --- */
+.tache{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.tache label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;flex:1;min-width:0}.tache input{margin-top:3px;flex:none}.tache .td{display:block;font-size:12px}
+.tache.ok b{color:var(--mut);font-weight:500;text-decoration:line-through}.tdr{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}.tache button,.tpoint button{padding:3px 9px;font-size:12px}
+.tpoint{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.fld input,.fld select{display:block;width:100%;margin-top:3px;font:inherit;font-size:14px;color:var(--ink);padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.k2b{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:0 14px}
+.soc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px 20px;margin:0}.soc dt{font-size:12px;color:var(--mut)}.soc dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+@media(max-width:759px){.fld input,.fld select{font-size:16px}.tdr{max-width:45%}}
